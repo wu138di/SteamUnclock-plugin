@@ -2,7 +2,7 @@
 
 给 SteamUnlock 写的游戏管理插件，平时用来整理游戏库、记进度、备份存档和看游玩时长。
 
-[下载 V1.0 正式版（ZIP）](https://github.com/wu138di/SteamUnclock-plugin/blob/main/%E6%88%91%E7%9A%84%E6%B8%B8%E6%88%8FPlus%2B%20by%20wu138di%20V1.0%20%E6%AD%A3%E5%BC%8F%E6%8F%92%E4%BB%B6.zip?raw=true) · 作者：[wu138di](https://github.com/wu138di)
+[下载 V1.0 正式版（ZIP）](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.0/Plus%2B.by.wu138di.V1.0.zip) · [发布页](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.0) · 作者：[wu138di](https://github.com/wu138di)
 
 在 SteamUnlock 的「插件」页点「安装插件包」，选中下载的 ZIP，启用「我的游戏+」就行。**V1.0** 是这次的发布名称，插件页显示的 **3.14.1** 是同一个版本。
 
