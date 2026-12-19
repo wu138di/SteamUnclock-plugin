@@ -1,0 +1,5 @@
+*.diff -text
+*.json -text
+*.cmd -text
+*.txt -text
+update.py -text

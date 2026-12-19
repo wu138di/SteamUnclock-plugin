@@ -21,6 +21,228 @@ const reinaShellCss=`
 @media(max-width:720px){.rm-shell{grid-template-columns:58px minmax(0,1fr);border-radius:10px}.rm-rail{padding:8px 3px}.rm-shell .rm-nav-btn{font-size:10px}.rm-content{padding:9px}}
 @media(prefers-reduced-motion:reduce){.rm-shell *{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
 `;
+/*
+Windows and Apple marks: Bootstrap Icons 1.13.1
+https://icons.getbootstrap.com/icons/windows/ | https://icons.getbootstrap.com/icons/apple/
+Steam Deck mark: Simple Icons (CC0 1.0), https://simpleicons.org/?q=steamdeck
+Brand names and marks belong to their respective owners.
+The MIT License (MIT)
+
+Copyright (c) 2019-2024 The Bootstrap Authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+*/
+// OS badges use local SVG paths only. External platform metadata never becomes markup.
+const RM_PLATFORMS = {"windows":{"label":"Windows","box":"0 0 16 16","paths":[{"d":"M6.555 1.375 0 2.237v5.45h6.555zM0 13.795l6.555.933V8.313H0zm7.278-5.4.026 6.378L16 16V8.395zM16 0 7.33 1.244v6.414H16z"}]},"mac":{"label":"macOS","box":"0 0 16 16","paths":[{"d":"M11.182.008C11.148-.03 9.923.023 8.857 1.18c-1.066 1.156-.902 2.482-.878 2.516s1.52.087 2.475-1.258.762-2.391.728-2.43m3.314 11.733c-.048-.096-2.325-1.234-2.113-3.422s1.675-2.789 1.698-2.854-.597-.79-1.254-1.157a3.7 3.7 0 0 0-1.563-.434c-.108-.003-.483-.095-1.254.116-.508.139-1.653.589-1.968.607-.316.018-1.256-.522-2.267-.665-.647-.125-1.333.131-1.824.328-.49.196-1.422.754-2.074 2.237-.652 1.482-.311 3.83-.067 4.56s.625 1.924 1.273 2.796c.576.984 1.34 1.667 1.659 1.899s1.219.386 1.843.067c.502-.308 1.408-.485 1.766-.472.357.013 1.061.154 1.782.539.571.197 1.111.115 1.652-.105.541-.221 1.324-1.059 2.238-2.758q.52-1.185.473-1.282"},{"d":"M11.182.008C11.148-.03 9.923.023 8.857 1.18c-1.066 1.156-.902 2.482-.878 2.516s1.52.087 2.475-1.258.762-2.391.728-2.43m3.314 11.733c-.048-.096-2.325-1.234-2.113-3.422s1.675-2.789 1.698-2.854-.597-.79-1.254-1.157a3.7 3.7 0 0 0-1.563-.434c-.108-.003-.483-.095-1.254.116-.508.139-1.653.589-1.968.607-.316.018-1.256-.522-2.267-.665-.647-.125-1.333.131-1.824.328-.49.196-1.422.754-2.074 2.237-.652 1.482-.311 3.83-.067 4.56s.625 1.924 1.273 2.796c.576.984 1.34 1.667 1.659 1.899s1.219.386 1.843.067c.502-.308 1.408-.485 1.766-.472.357.013 1.061.154 1.782.539.571.197 1.111.115 1.652-.105.541-.221 1.324-1.059 2.238-2.758q.52-1.185.473-1.282"}]},"linux":{"label":"SteamDeck","box":"0 0 24 24","paths":[{"d":"M8.999 0v4.309c4.242 0 7.694 3.45 7.694 7.691s-3.452 7.691-7.694 7.691V24c6.617 0 12-5.383 12-12s-5.383-12-12-12Zm0 6.011c-3.313 0-6 2.687-5.998 6a5.999 5.999 0 1 0 5.998-6z"}]}};
+const rmPlatformCSS = "/* Platform chips, displayed after the existing card content. */\n.rmp-row.rmp-row{\n --rmp-bg:#e4f2ff;--rmp-fg:#115d99;--rmp-line:#dfe9f4;--rmp-muted:#6a7f95;\n display:flex;flex-wrap:wrap;align-items:center;align-content:center;justify-content:flex-start;\n box-sizing:border-box;width:100%;min-width:0;gap:5px;margin:0;margin-top:auto;\n padding:10px 11px;border-top:1px solid var(--rmp-line);text-align:left;text-shadow:none;\n color:var(--rmp-muted);font:500 12px/1.4 \"Segoe UI\",\"Microsoft YaHei UI\",sans-serif;\n container-type:inline-size;container-name:rmp;letter-spacing:0;white-space:normal;\n}\n.rmp-row.rmp-row[hidden]{display:none}\n.rmp-row.rmp-row>.rmp-tag{\n display:inline-flex;align-items:center;flex:0 0 auto;gap:5px;padding:5px 8px;margin:0;\n border:0;border-radius:5px;box-sizing:border-box;white-space:nowrap;color:var(--rmp-fg);\n background:var(--rmp-bg);font:600 12px/1.35 \"Segoe UI\",\"Microsoft YaHei UI\",sans-serif;\n}\n.rmp-row.rmp-row>.rmp-tag>svg{\n display:block;flex:none;width:14px;height:14px;fill:currentColor;stroke:none;\n margin:0;overflow:visible;opacity:1;transform:none;filter:none;\n}\n.rmp-row.rmp-row>.rmp-tag>svg>path{stroke:none;fill:currentColor}\n.rmp-row .rmp-windows svg{color:#0879cc}\n.rmp-row .rmp-mac svg{color:#293f54}\n.rmp-row .rmp-linux svg{color:#145a96}\n.rmp-row.rmp-inline,.rmp-row.rmp-hero{margin:10px 0 0;padding:0;border-top:none}\n.rmp-row.rmp-mini{margin:0;padding:0;border-top:none}\n.rmp-row.rmp-native{padding:8px;position:relative}\n.rmp-row.rmp-native[data-platforms=pending],.rmp-row.rmp-native[data-platforms=unknown]{min-height:39px}\n:root[data-theme=\"dark\"] .rmp-row.rmp-native,.rmp-row.rmp-hero{\n --rmp-bg:#284960;--rmp-fg:#81d1ff;--rmp-line:#344a5e;--rmp-muted:#b1c9df;\n}\n:root[data-theme=\"dark\"] .rmp-native .rmp-tag svg,.rmp-row.rmp-hero .rmp-tag svg{color:#9ddaff}\n.rmp-row.rmp-hero .rmp-tag{background:rgba(18,48,75,.91);color:#c0e7ff}\n.rmp-row.rmp-row[data-platforms=pending],.rmp-row.rmp-row[data-platforms=unknown]{color:var(--rmp-muted);font-size:11px}\n.rmp-row.rmp-row[data-platforms=pending]:not(.rmp-inline):not(.rmp-mini):not(.rmp-hero){min-height:45px}\n@container rmp (max-width:270px){\n .rmp-row.rmp-row>.rmp-tag{font-size:11px;gap:4px;padding:4px 6px}\n .rmp-row.rmp-row>.rmp-tag>svg{width:12px;height:12px}\n}\n@container rmp (max-width:224px){\n .rmp-row.rmp-row>.rmp-tag{font-size:10.5px;gap:3px;padding:4px 5px}\n .rmp-row.rmp-row>.rmp-tag>svg{width:11px;height:11px}\n}\n@container rmp (max-width:118px){\n .rmp-row.rmp-row>.rmp-tag{font-size:10px;gap:3px;padding:3px 4px}\n .rmp-row.rmp-row>.rmp-tag>svg{width:10px;height:10px}\n}\n";
+
+function rmPlatformCards(ctx,query){
+  const d=ctx.ui.document, w=d.defaultView||ctx.ui.window;
+  const dropStyle=ctx.ui.injectStyle(rmPlatformCSS,'rm-platforms-v1');
+  const available=new Map(), local=new Set(), queued=new Set(), running=new Set(), visible=new Set();
+  const tab=Object.keys(RM_PLATFORMS);
+  let stopped=false, localTimer=0, reading=false, timer=0, next=0, observer=null, overviewObserver=null;
+  const selector='.rmp-row[data-pid]';
+  function normalize(source){
+    if(!source)return [];
+    const aliases={windows:'windows',win:'windows',win32:'windows',mac:'mac',macos:'mac',osx:'mac',linux:'linux',steamos:'linux'};
+    const names=Array.isArray(source)?source:typeof source==='string'?source.split(/[,;|/\s]+/):
+      Object.keys(source).filter(k=>source[k]===true||source[k]===1||source[k]==='1');
+    const mask=new Set(names.map(x=>aliases[String(x).trim().toLowerCase()]));
+    return tab.filter(k=>mask.has(k));
+  }
+  function draw(node,items){
+    const key=items.length?items.join(','):'unknown';
+    if(node.dataset.platforms===key)return;
+    node.dataset.platforms=key;
+    node.replaceChildren();
+    if(!items.length){
+      node.textContent='平台未知';
+      node.title='暂时没有可确认的平台信息';
+      node.setAttribute('aria-label',node.title);
+      return;
+    }
+    const titles=[];
+    for(const code of items){
+      const {label,box,paths}=RM_PLATFORMS[code];
+      const chip=d.createElement('span');
+      chip.className='rmp-tag rmp-'+code;
+      chip.title=code==='linux'?'SteamDeck · 有 Linux 版本，不代表通过 Steam Deck 兼容性验证':label;
+      chip.setAttribute('aria-label',chip.title);titles.push(chip.title);
+      const ns='http://www.w3.org/2000/svg',svg=d.createElementNS(ns,'svg');
+      svg.setAttribute('viewBox',box);svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');
+      for(const part of paths){
+        const path=d.createElementNS(ns,'path');path.setAttribute('d',part.d);
+        if(part.rule)path.setAttribute('fill-rule',part.rule);
+        svg.append(path);
+      }
+      chip.append(svg,d.createTextNode(label));node.append(chip);
+    }
+    node.title=titles.join(' / ');
+    node.setAttribute('aria-label','游戏平台：'+titles.join('，'));
+  }
+  function get(id){
+    const item=available.get(id);
+    if(item&&item.until>Date.now())return item;
+    if(item)available.delete(id);
+    return null;
+  }
+  function seed(value,source,rank=1){
+    const id=rmId(value);
+    if(stopped||!id)return;
+    const keys=normalize(source), old=get(id);
+    if((!keys.length&&rank>0)||(old&&old.rank>rank))return;
+    if(available.size>=2400&&!old)available.delete(available.keys().next().value);
+    available.set(id,{keys,rank,until:Date.now()+(keys.length?21600000:90000)});
+    local.delete(id);queued.delete(id);
+    if(rank===1&&!visible.size)return;
+    for(const el of d.querySelectorAll('.rmp-row[data-pid="'+id+'"]')){
+      draw(el,keys);observer?.unobserve(el);visible.delete(el);
+    }
+  }
+  function needed(id){
+    let hit=false;
+    for(const el of visible){
+      if(!el.isConnected){visible.delete(el);observer?.unobserve(el);}
+      else if(el.dataset.pid===id)hit=true;
+    }
+    return hit&&!get(id);
+  }
+  function pump(){
+    if(stopped||timer||running.size>=2||!queued.size)return;
+    timer=w.setTimeout(async()=>{
+      timer=0;
+      if(stopped)return;
+      let id;
+      while(queued.size){
+        const key=queued.values().next().value;queued.delete(key);
+        if(!running.has(key)&&needed(key)){id=key;break;}
+      }
+      if(!id)return;
+      running.add(id);next=Date.now()+850;pump();
+      try{
+        const r=await query('platforms',id,()=>!stopped);
+        if(r?.status==='rate_limited'){
+          if(timer)w.clearTimeout(timer);
+          timer=0;next=Date.now()+60000;
+        }
+        if(r?.status==='ok')seed(id,r.platforms,3);
+      }catch{}finally{
+        if(!get(id))seed(id,[],0);
+        running.delete(id);pump();
+      }
+    },Math.max(0,next-Date.now()));
+  }
+  function request(el){
+    if(stopped||!el.isConnected)return;
+    const id=el.dataset.pid,known=get(id);
+    if(known){draw(el,known.keys);observer?.unobserve(el);return;}
+    visible.add(el);
+    if(queued.has(id)||running.has(id))return;
+    local.add(id);
+    if(!localTimer&&!reading)localTimer=w.setTimeout(readLocal,30);
+  }
+  async function readLocal(){
+    localTimer=0;
+    reading=true;
+    try{
+      while(!stopped&&local.size){
+        const batch=[];
+        for(const id of local){
+          local.delete(id);
+          if(needed(id)&&!running.has(id)&&!queued.has(id))batch.push(id);
+          if(batch.length===200)break;
+        }
+        if(!batch.length)break;
+        let rows;
+        try{rows=await ctx.backend.call('library_platforms',batch);}catch{}
+        if(stopped)return;
+        for(const id of batch){
+          if(rows?.[id])seed(id,rows[id],2);
+          if(needed(id))queued.add(id);
+        }
+        pump();
+      }
+    }finally{
+      reading=false;
+    }
+  }
+  if(typeof w.IntersectionObserver==='function'){
+    observer=new w.IntersectionObserver(entries=>{
+      for(const e of entries){
+        if(!e.target.isConnected){observer.unobserve(e.target);visible.delete(e.target);}
+        else if(e.isIntersecting)request(e.target);
+        else visible.delete(e.target);
+      }
+    },{rootMargin:'65px 0px'});
+  }
+  function row(value,style=''){
+    const id=rmId(value),el=d.createElement('span');
+    el.className='rmp-row'+(style?' rmp-'+style:'');
+    if(!id){el.hidden=true;return el;}
+    el.setAttribute('role','group');el.dataset.pid=id;
+    const known=get(id);
+    if(known)draw(el,known.keys);
+    else{
+      el.textContent='查询平台…';el.dataset.platforms='pending';
+      if(observer)observer.observe(el);else w.setTimeout(()=>request(el),0);
+    }
+    return el;
+  }
+  function attachHost(card){
+    const id=rmId(card.dataset.appid),old=card.querySelector(':scope > .rmp-row');
+    if(old&&old.dataset.pid===id)return;
+    if(old){observer?.unobserve(old);visible.delete(old);old.remove();}
+    if(id)card.append(row(id,'native'));
+  }
+  function stopOverview(){
+    overviewObserver?.disconnect();overviewObserver=null;
+  }
+  const off=ctx.ui.onPage('/overview',body=>{
+    stopOverview();if(!body||stopped)return;
+    const grid=body.querySelector('#apps-grid')||body;
+    const sel='.app-card[data-appid]';
+    for(const card of grid.querySelectorAll(sel))attachHost(card);
+    if(typeof w.MutationObserver!=='function')return;
+    overviewObserver=new w.MutationObserver(entries=>{
+      if(stopped)return;
+      for(const e of entries){
+        if(e.target.matches?.('.app-card'))attachHost(e.target);
+        for(const n of e.addedNodes){
+          if(n.nodeType!==1||n.classList.contains('rmp-row'))continue;
+          if(n.matches(sel))attachHost(n);
+          else for(const card of n.querySelectorAll(sel))attachHost(card);
+        }
+      }
+    });
+    overviewObserver.observe(grid,{childList:true,subtree:true,attributes:true,attributeFilter:['data-appid']});
+  });
+  const leave=ctx.ui.onPageLeave(path=>{if(path==='/overview')stopOverview();});
+  return {row,seed,attachHost,dispose(){
+    stopped=true;stopOverview();observer?.disconnect();off?.();leave?.();dropStyle?.();
+    if(timer)w.clearTimeout(timer);if(localTimer)w.clearTimeout(localTimer);
+    for(const el of d.querySelectorAll(selector))el.remove();
+    visible.clear();available.clear();local.clear();queued.clear();
+  }};
+}
+
+
 function rmGlyph(d,name){
  const paths={home:'M3 10 12 3l9 7v10h-6v-6H9v6H3z',library:'M5 3h14v18H5z M8 7h8 M8 11h8 M8 15h5',search:'M20 20l-4.1-4.1M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0z',trainers:'M13 3 4 14h7l-1 7 10-11h-7l1-7Z',saves:'M5 3h11l3 3v15H5z M8 3v6h8V3 M8 15h8v6H8z',import:'M12 3v11 M12 14l4.3-4.3 M12 14L7.7 9.7 M4 20h16',favorites:'m12 2 3.1 6.3 7 .9-5 4.9 1.2 7L12 18l-6.3 3.1 1.2-7-5-4.9 7-.9z',stats:'M4 21V13h4v8 M10 21V8h4v13 M16 21V3h4v18',settings:'M4 6h16 M4 12h16 M4 18h16 M8 4v4 M15 10v4 M10 16v4'};
  const svg=d.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
@@ -34,6 +256,7 @@ export default function activate(ctx){
  const toast=(msg,kind='info')=>ctx.notify(msg,kind);
  const cleanupStyle=ctx.ui.injectStyle([reinaShellCss,reinaHomeCss,reinaLibraryCss,reinaDetailsCss,reinaV32Css,reinaV34Css,reinaV35Css,reinaV37Css,reinaSavesCss,reinaLuaCss].join('\n'),RM_ID);
  const libraryState={},favoriteState={},searchState={},savesState={},statsState={range:'30D'};
+ const platforms=rmPlatformCards(ctx,query);
  const organize=makeOrganizer(ctx);
  let favorites=new Set((ctx.storage?.get('favorites',[])||[]).map(rmId).filter(Boolean));
  let prefsReady=false, prefsChanged=false, summary={status:'not_requested'}, summaryGeneration=0, activity=[], mounts=new Set(), coverCache=new Map(), coverPending=[], coverActive=0;
@@ -214,7 +437,7 @@ export default function activate(ctx){
      for(const [key,n] of nav){if(key===page||(page==='detail'&&key===detailFrom))n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');}
      view.replaceChildren();
      const isActive=()=>!disposed&&sequence===seq;
-     const api={items:games,activity,summary,dashboardChoice,makeCover,openGame,launch,go,libraryState,organize,
+     const api={items:games,activity,summary,dashboardChoice,platforms,makeCover,openGame,launch,go,libraryState,organize,
        readStats:()=>ctx.backend.call('library_stats'),
        refresh:reload, game:selected, query,openExternal,isActive,toast,isFavorite,toggleFavorite,detailFrom,
        openStoreSearch:async term=>check(await ctx.backend.call('external_search',term)),confirm:(title,body)=>ctx.confirm(title,body),
@@ -368,6 +591,7 @@ export default function activate(ctx){
        const unique=new Map();
        for(const x of r.items){
          const id=rmId(x?.appid??x?.app_id);
+         if(id&&(x.platforms||x.oslist))platforms.seed(id,x.platforms||x.oslist);
          if(id&&!unique.has(id))unique.set(id,{id,name:String(x.name||('AppID '+id)),installed:x.installed===true||x.installed===1});
        }
        const fresh=[...unique.values()];
@@ -428,8 +652,9 @@ const hostApi={trainerCheck:(term,id)=>ctx.backend.call('trainer_check',term,id|
 function decorateHostCards(root){
   if(!root)return;
   const hostDoc=root.ownerDocument;if(!hostDoc)return;
-  for(const card of root.querySelectorAll('.game-card[data-appid]')){
-    if(card.querySelector('.rm-host-probe'))continue;
+  for(const card of root.querySelectorAll('.game-card')){
+    platforms.attachHost(card);
+    if(!card.dataset.appid||card.querySelector('.rm-host-probe'))continue;
     const id=card.dataset.appid||'';
     const name=(card.querySelector('.game-name')?.textContent||'').trim()||('AppID '+id);
     const probe=trainerProbe(hostDoc,hostApi,name,{as:'button',className:'rm-host-probe',id});
@@ -446,7 +671,7 @@ function watchHost(body){
     if(hostFrame)return;
     hostFrame=hostWin.requestAnimationFrame(()=>{hostFrame=0;decorateHostCards(grid);});
   });
-  hostObserver.observe(grid,{childList:true,subtree:true});
+  hostObserver.observe(grid,{childList:true,subtree:true,attributes:true,attributeFilter:['data-appid']});
 }
 const hostGames=ctx.ui.onPage('/games',body=>{
   if(!body)return;
@@ -457,7 +682,7 @@ const stopHost=()=>{
   if(hostFrame){w.cancelAnimationFrame(hostFrame);hostFrame=0;}
 };
 const leaveHost=ctx.ui.onPageLeave(path=>{if(path==='/games')stopHost();});
-return ()=>{for(const drop of [...mounts])drop();clear();stopHost();hostGames?.();leaveHost?.();off?.();leave?.();cleanupStyle?.();};
+return ()=>{for(const drop of [...mounts])drop();clear();stopHost();platforms.dispose();hostGames?.();leaveHost?.();off?.();leave?.();cleanupStyle?.();};
 }
 
 // Home is intentionally self-contained. All visible game data comes from the host.
@@ -633,7 +858,8 @@ function renderReinaHome(body, api) {
     const heading=node('h2','rh-title',title(primary)); heading.title=title(primary);
     copy.append(node('span','rh-badge','启动游戏'),heading,last,
       node('p','rh-summary',(primary.installed?'已安装':'未安装')+' · AppID '+primary.id));
-    actions.append(startButton(primary),detailsButton(primary));
+    copy.append(api.platforms.row(primary.id,'hero'));
+      actions.append(startButton(primary),detailsButton(primary));
     const poster=button('rh-portrait','查看详情：'+title(primary),()=>api.openGame(primary),null,true);
     poster.append(cover(primary,'rh-poster')); hero.append(poster);
   } else {
@@ -660,7 +886,7 @@ function renderReinaHome(body, api) {
     const name=node('strong','rh-game-name',title(game));
     const tags=node('span','rh-tags');
     tags.append(node('span','rh-tag','Steam'),node('span','rh-tag',game.installed?'已安装':'未安装'));
-    desc.append(name,node('span','rh-note','AppID '+game.id),tags);
+    desc.append(name,node('span','rh-note','AppID '+game.id),tags,api.platforms.row(game.id,'mini'));
     info.append(cover(game,'rh-thumb'),desc);
     row.append(info,detailsButton(game,true),startButton(game));
   };
@@ -1217,6 +1443,7 @@ function renderReinaLibrary(body, api) {
       for(const t of labels.slice(0,progress?1:2))chips.append(node('span','genre',t));
       el.append(chips);
     }
+    el.append(api.platforms.row(id));
     // 全库的卡片都能悬停查修改器，不只是搜索页。
     el.append(trainerProbe(doc,api,title,{className:'rm-lib-probe',id}));
     return el;
@@ -1886,7 +2113,7 @@ function renderReinaDetails(body, api) {
   tags.hidden = true;
   const notice = el('div', 'rmd-notice');
   notice.hidden = true;
-  info.append(facts, tags, notice);
+  info.append(facts, api.platforms.row(id,'inline'), tags, notice);
   summary.append(poster, info);
   root.append(top, title, summary);
   const org=api.organize, editor=el('details','rmd-organizer');
@@ -2360,6 +2587,7 @@ function renderReinaDetails(body, api) {
       title.textContent = shortTitle.textContent = name;
       if(naturalTitle&&!trainerSubmit.disabled)trainerInput.value=name.slice(0,100);
     }
+    api.platforms.seed(id,data.platforms,4);
     synopsis.textContent = data.description || 'Steam 商店未提供这款游戏的简介。';
     // Optional store metadata. Older hosts supply only name and description.
     const values = value => (Array.isArray(value) ? value : [value]).filter(x => typeof x === 'string' && x.trim());
@@ -2657,7 +2885,7 @@ function renderRmSearch(body,api,state){
     actions.append(b('下载并导入',()=>void importLua(id,name,row,true),true),
       b('下载到插件',()=>void importLua(id,name,row)),
       b('查看详情',()=>api.openGame(api.items.find(x=>x.id===id)||{id,name,installed:false})));
-    node.append(art,info,actions);
+    node.append(art,info,actions,api.platforms.row(id));
     return node;
   }
   function paintRows(list,text){
@@ -2963,7 +3191,8 @@ function renderRmTrainers(body,api,prefs){
       const poster=el('div','','rm-trainer-game-art');const cover=api.makeCover(g.id);poster.append(cover);
       card.append(poster,el('strong',g.name),el('small',(g.installed?'已安装':'未安装')+' · AppID '+g.id),el('span','查找修改器'));
       card.append(trainerProbe(d,api,String(g.name||('AppID '+g.id)),{className:'rm-trainer-probe',id:String(g.id)}));
-      cards.append(card);
+      card.append(api.platforms.row(g.id));
+    cards.append(card);
     }
     more.hidden=rows.length<=prefs.visible;
   }
@@ -3336,7 +3565,8 @@ function renderReinaSaves(body,api,state){
       const chips=el('div',undefined,'rm-sv-chips');
       for(const a of (g.accounts||[]).slice(0,3))chips.append(el('span',a.label||('SteamID '+a.id),'rm-sv-chip'));
       meta.append(chips);
-      open.append(meta);
+      meta.append(api.platforms.row(g.id,'mini'));
+    open.append(meta);
       const acts=el('div',undefined,'rm-sv-acts');
       const view=el('button','查看','');view.type='button';
       view.addEventListener('click',()=>openGame(g.id,(g.accounts?.[0]||{}).id));

@@ -1,8 +1,8 @@
 {
   "id": "game-library-plus-reina",
   "name": "我的游戏+",
-  "version": "3.14.1",
-  "description": "按清单第一条 addappid 认主程序编号（DLC 清单也导给本体），插件用自己的 RC4 密钥直接写出 <AppID>.o，不依赖主程序导入链；额外搜索可「下载并导入」，导入页可写入已保存副本。保留自有 Lua 副本、游戏分类、进度、游玩统计、存档、收藏夹、修改器和额外搜索。",
+  "version": "1.1",
+  "description": "管理游戏库、分类、收藏和存档，查看游玩统计及 Windows、macOS、SteamDeck 平台标签。",
   "main": "main.js",
   "python": "backend.py",
   "permissions": [

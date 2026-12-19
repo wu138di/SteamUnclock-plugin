@@ -100,6 +100,25 @@ def steam_json(base, params):
             raise ValueError('Steam response too large')
         return json.loads(data)
 
+def _rm_platforms(values):
+    # Steam's local oslist calls the Mac platform macos, the Store calls it mac.
+    if isinstance(values, str):
+        values = {word.strip().casefold(): True for word in values.split(',')}
+    if not isinstance(values, dict):
+        return []
+    return [key for key in ('windows', 'mac', 'linux') if values.get(key) is True
+            or (key == 'mac' and values.get('macos') is True)]
+
+def fetch_platforms(id_):
+    payload = steam_json('https://store.steampowered.com/api/appdetails',
+                         {'appids': appid(id_), 'l': 'schinese', 'filters': 'platforms'})
+    row = payload.get(id_) if isinstance(payload, dict) else None
+    if not isinstance(row, dict) or not row.get('success'):
+        return {'status': 'missing'}
+    data = row.get('data')
+    values = _rm_platforms(data.get('platforms')) if isinstance(data, dict) else []
+    return {'status': 'ok' if values else 'missing', 'platforms': values}
+
 def fetch_store(id_):
     data = steam_json('https://store.steampowered.com/api/appdetails',
                       {'appids': id_, 'l': 'schinese'})
@@ -108,6 +127,7 @@ def fetch_store(id_):
         return {'status': 'missing'}
     game = row.get('data') or {}
     return {'status': 'ok', 'name': plain(game.get('name')),
+            'platforms': _rm_platforms(game.get('platforms')),
             'description': plain(game.get('short_description')),
             'developers': [plain(x) for x in (game.get('developers') or [])[:20] if isinstance(x, str)],
             'publishers': [plain(x) for x in (game.get('publishers') or [])[:20] if isinstance(x, str)],
@@ -651,7 +671,7 @@ def _appinfo_names(path):
     stamp = (path, stat.st_size, stat.st_mtime_ns)
     if _APPINFO_CACHE.get('stamp') == stamp:
         return _APPINFO_CACHE['names']
-    names, genres, kinds = {}, {}, {}
+    names, genres, kinds, platforms = {}, {}, {}, {}
     try:
         with open(path, 'rb') as handle:
             data = handle.read(160 * 1024**2)
@@ -739,6 +759,9 @@ def _appinfo_names(path):
                 names[app] = label.strip()[:200]
                 kind = str(common.get('type') or '').casefold()
                 kinds[str(app)] = kind
+                supported = _rm_platforms(common.get('oslist'))
+                if supported:
+                    platforms[str(app)] = supported
                 ids = common.get('genres')
                 codes = [common.get('primary_genre')]
                 if isinstance(ids, dict):
@@ -751,8 +774,8 @@ def _appinfo_names(path):
                 if tags:
                     genres[str(app)] = tags
     except (OSError, ValueError, MemoryError, struct.error):
-        names, genres, kinds = {}, {}, {}
-    _APPINFO_CACHE.update(stamp=stamp, names=names, genres=genres, kinds=kinds)
+        names, genres, kinds, platforms = {}, {}, {}, {}
+    _APPINFO_CACHE.update(stamp=stamp, names=names, genres=genres, kinds=kinds, platforms=platforms)
     return names
 
 
@@ -920,6 +943,20 @@ def activate(ctx):
             return _local_read(id_, _steam_root(),
                                _reg_val(r'Software\Valve\Steam\ActiveProcess', 'ActiveUser'), snapshot)
 
+    def library_platforms(ids):
+        if not isinstance(ids, list) or len(ids)>200:
+            raise ValueError('每批最多读取 200 款游戏的平台信息。')
+        keys = [appid(value) for value in ids]
+        root = _steam_root()
+        if not root or not keys:
+            return {}
+        with snapshot_lock:
+            names = _appinfo_names(os.path.join(root,'appcache','appinfo.vdf'))
+            flags = _APPINFO_CACHE.get('platforms', {}) if names else {}
+            return {key: flags[key] for key in keys if key in flags}
+
+    ctx.expose(library_platforms)
+
     def library_genres(ids):
         if not isinstance(ids, list) or len(ids)>1000:
             raise ValueError('每批最多读取 1000 款游戏。')
@@ -951,7 +988,7 @@ def activate(ctx):
 
     def begin(kind, value):
         nonlocal sequence
-        if kind not in ('store', 'playtime', 'summary', 'catalog','trainer','trainer_name'):
+        if kind not in ('store', 'platforms', 'playtime', 'summary', 'catalog','trainer','trainer_name'):
             raise ValueError('未知查询')
         if kind in ('catalog','trainer'):
             if not isinstance(value,str) or not 1 <= len(value.strip()) <= 100:
@@ -965,8 +1002,8 @@ def activate(ctx):
                 if now - jobs[j][0] > (90 if jobs[j][1][0]=='trainer_download' else 30):
                     jobs.pop(j)[2].cancel()
             # Time requests always recheck Windows account and file timestamp.
-            cache_key = (kind,id_,sequence if kind not in ('store','catalog','trainer','trainer_name') else 0)
-            if kind in ('store','catalog','trainer','trainer_name'):
+            cache_key = (kind,id_,sequence if kind not in ('store','platforms','catalog','trainer','trainer_name') else 0)
+            if kind in ('store','platforms','catalog','trainer','trainer_name'):
                 old = cache.get(cache_key)
                 if old and old[0] > now:
                     return {'state': 'ready', 'data': old[1]}
@@ -980,7 +1017,7 @@ def activate(ctx):
                 if done is not None:
                     jobs.pop(done)
             sequence += 1
-            fn = {'store':fetch_store,'catalog':fetch_catalog,'trainer':fetch_trainers,'trainer_name':fetch_trainer_name}.get(kind,fetch_local)
+            fn = {'store':fetch_store,'platforms':fetch_platforms,'catalog':fetch_catalog,'trainer':fetch_trainers,'trainer_name':fetch_trainer_name}.get(kind,fetch_local)
             args = (id_,)
             jobs[sequence] = now, cache_key, pool.submit(fn, *args)
             return {'state': 'pending', 'ticket': sequence}
@@ -999,6 +1036,8 @@ def activate(ctx):
             try:
                 data = future.result()
             except HTTPError as exc:
+                if k[0]=='platforms' and exc.code==429:
+                    return {'state':'ready','data':{'status':'rate_limited'}}
                 data = {'status':'error','message':f'作者站下载失败（HTTP {exc.code}）。'} if k[0]=='trainer_download' else {'status':'error'}
             except ValueError as exc:
                 data = {'status':'error','message':str(exc) if type(exc) is ValueError else '作者站的下载地址格式无效。'} if k[0]=='trainer_download' else {'status':'error'}
@@ -1016,10 +1055,10 @@ def activate(ctx):
                         if len(trusted_packages)>=64:
                             trusted_packages.pop(next(iter(trusted_packages)))
                         trusted_packages[pack['url']]=(row['url'],pack['name'])
-            if k[0] in ('store','catalog','trainer','trainer_name') and data.get('status') in ('ok', 'missing'):
+            if k[0] in ('store','platforms','catalog','trainer','trainer_name') and data.get('status') in ('ok', 'missing'):
                 if len(cache) >= 256:
                     cache.pop(next(iter(cache)))
-                cache[k] = time.monotonic() + (900 if k[0] == 'store' else 120), data
+                cache[k] = time.monotonic() + (900 if k[0] in ('store','platforms') else 120), data
             return {'state': 'ready', 'data': data}
 
     def trainer_open(mode, value):

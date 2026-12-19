@@ -1,14 +1,28 @@
-# 我的游戏+
+# 我的游戏+ V1.1
 
-给 SteamUnlock 写的游戏管理插件，平时用来整理游戏库、记进度、备份存档和看游玩时长。
+整理游戏库、记进度、备份存档，顺便看看最近把时间花在哪款游戏上了。
 
-[下载 V1.0 正式版（ZIP）](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.0/Plus%2B.by.wu138di.V1.0.zip) · [发布页](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.0) · 作者：[wu138di](https://github.com/wu138di)
+[下载 V1.1 增量更新包](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.1/GameLibraryPlus-V1.1-Update.zip) · [发布说明](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.1) · [历史版本](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.0)
 
-在 SteamUnlock 的「插件」页点「安装插件包」，选中下载的 ZIP，启用「我的游戏+」就行。**V1.0** 是这次的发布名称，插件页显示的 **3.14.1** 是同一个版本。
+## V1.1 更新了什么
 
-更新旧版前，建议把插件配置和存档备份目录另存一份。配置文件里可能有你自己的 HubcapDB API Key，别把整份配置贴到网上。
+游戏卡片底部多了一行平台标签。Windows、macOS 和 SteamDeck 按支持情况显示。这里的 SteamDeck 指有 Linux 版本，不代表通过了 Valve 的兼容性验证。
 
-## 这次主要改了导入
+平台信息先从本机读取。缺少记录时，只查询屏幕附近的游戏；查不到就显示「平台未知」。
+
+## 从旧版更新
+
+普通版 3.14.1、一体化版 4.0.1 都用同一个增量包。装过平台标签补丁的也可以直接更新，原来的主题会保留。
+
+1. 先保存正在编辑的内容，再把 ZIP 完整解压。这个包不是单独的安装包。
+2. 双击 `更新.cmd`。需要 Windows 和 Python 3.9 或以上版本，不需要 Git。
+3. 在「插件」页重新加载「我的游戏+」或「我的游戏+ 主题」，确认显示 **v1.1**。
+
+想退回更新前的版本，双击同一目录里的 `回退.cmd`。如果你改过源码，更新程序会停下来，不覆盖你的修改。
+
+仓库根目录是普通版源码；[更新工具和两版的源码差异](updates/v1.1/)放在一起。一体化版保留原有侧栏和主题。
+
+## V1.0 的导入改动
 
 以前文件名写错了，清单就可能存到另一款游戏下面。现在按清单里的主游戏 AppID 识别，文件名不再决定归属。旧副本如果命名有误，也会按内容重新命名，正文保持原样。
 
