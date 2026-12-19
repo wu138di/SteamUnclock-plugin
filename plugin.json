@@ -1,8 +1,11 @@
 {
   "id": "game-library-plus-reina",
   "name": "我的游戏+",
-  "version": "1.1",
+  "name_en": "My Games+",
+  "version": "1.2",
+  "author": "wu138di",
   "description": "管理游戏库、分类、收藏和存档，查看游玩统计及 Windows、macOS、SteamDeck 平台标签。",
+  "description_en": "Organize your game library with tags, favorites, and save backups. Track playtime stats and see Windows, macOS, and SteamDeck platform badges on each game card.",
   "main": "main.js",
   "python": "backend.py",
   "permissions": [

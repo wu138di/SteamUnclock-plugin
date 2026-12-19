@@ -1,26 +1,30 @@
-# 我的游戏+ V1.1
+# 我的游戏+ V1.2
+
+简体中文 | [English](README.en.md)
 
 整理游戏库、记进度、备份存档，顺便看看最近把时间花在哪款游戏上了。
 
-[下载 V1.1 增量更新包](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.1/GameLibraryPlus-V1.1-Update.zip) · [发布说明](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.1) · [历史版本](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.0)
+[普通版完整包](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.2/GameLibraryPlus-V1.2.zip) · [一体化主题完整包](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.2/GameLibraryPlus-V1.2-Theme.zip) · [V1.2 增量更新包](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.2/GameLibraryPlus-V1.2-Update.zip) · [发布说明](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.2) · [历史版本](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.0)
 
-## V1.1 更新了什么
+## V1.2 更新了什么
 
-游戏卡片底部多了一行平台标签。Windows、macOS 和 SteamDeck 按支持情况显示。这里的 SteamDeck 指有 Linux 版本，不代表通过了 Valve 的兼容性验证。
+- **国际化**：插件清单补齐英文名称、英文描述和作者字段（`name_en` / `description_en` / `author`）。英文界面下插件卡片、权限确认和详情显示 **My Games+** / **My Games+ Theme**；仓库提供英文说明 `README.en.md`，发布说明同步提供中英文。
+- **标准化**：仓库根目录只保留标准插件包需要的文件（`plugin.json`、`main.js`、`backend.py`、`icon.ico` 和说明文档），可直接被插件中心按源码包审核安装，不再携带更新脚本等可执行文件。主题版源码和增量更新工具改为随 Releases 完整包 / 更新包分发。
+- **平台标签**（V1.1 起）：游戏卡片底部多了一行平台标签。Windows、macOS 和 SteamDeck 按支持情况显示。这里的 SteamDeck 指有 Linux 版本，不代表通过了 Valve 的兼容性验证。平台信息先从本机读取；缺少记录时，只查询屏幕附近的游戏，查不到就显示「平台未知」。
 
-平台信息先从本机读取。缺少记录时，只查询屏幕附近的游戏；查不到就显示「平台未知」。
+## 安装与更新
 
-## 从旧版更新
+第一次安装：在 SteamUnlock 的「插件 → 安装插件包」中选择完整包（普通版或一体化主题版均可），启用后按提示确认 `read / write / python` 权限。
 
-普通版 3.14.1、一体化版 4.0.1 都用同一个增量包。装过平台标签补丁的也可以直接更新，原来的主题会保留。
+从旧版更新：普通版 3.14.1、一体化版 4.0.1、装过平台标签补丁的一体化版，以及 V1.1（普通版 / 主题版 / 插件中心版），都可以用同一个增量包。装过补丁或 V1.1 的只会刷新 `plugin.json`，原来的主题会保留。
 
-1. 先保存正在编辑的内容，再把 ZIP 完整解压。这个包不是单独的安装包。
+1. 先保存正在编辑的内容，再把 ZIP 完整解压。增量包不是单独的安装包。
 2. 双击 `更新.cmd`。需要 Windows 和 Python 3.9 或以上版本，不需要 Git。
-3. 在「插件」页重新加载「我的游戏+」或「我的游戏+ 主题」，确认显示 **v1.1**。
+3. 在「插件」页重新加载「我的游戏+」或「我的游戏+ 主题」，确认显示 **v1.2**。
 
 想退回更新前的版本，双击同一目录里的 `回退.cmd`。如果你改过源码，更新程序会停下来，不覆盖你的修改。
 
-仓库根目录是普通版源码；[更新工具和两版的源码差异](updates/v1.1/)放在一起。一体化版保留原有侧栏和主题。
+仓库根目录是普通版源码；一体化主题版完整源码随 `GameLibraryPlus-V1.2-Theme.zip` 发布，增量更新工具随 `GameLibraryPlus-V1.2-Update.zip` 发布。一体化版保留原有侧栏和主题。
 
 ## V1.0 的导入改动
 

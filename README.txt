@@ -1,3 +1,9 @@
+V1.2
+• 国际化：plugin.json 增加英文名称 name_en、英文描述 description_en 与作者 author；
+  新增英文说明 README.en.md，发布说明提供中英文。
+• 标准化：仓库根目录只保留标准插件包文件与说明文档，不再携带更新脚本等可执行文件；
+  主题版源码与增量更新工具随 Releases 资产分发。
+
 V1.1
 游戏卡片增加 Windows、macOS、SteamDeck 标签。普通版和一体化版都显示 v1.1。
 
