@@ -744,7 +744,7 @@ export default async function activate(ctx){
  const btn=(label,f,className='rm-control')=>{const x=el('button',label,className);x.type='button';x.addEventListener('click',f);return x};
  const check=(r)=>{if(r===false||r?.ok===false)throw new Error(r?.message||'操作未完成');return r};
  const toast=(msg,kind='info')=>ctx.notify(msg,kind);
- const cleanupStyle=ctx.ui.injectStyle([reinaShellCss,reinaHomeCss,reinaLibraryCss,reinaDetailsCss,reinaV32Css,reinaV34Css,reinaV35Css,reinaV37Css,reinaSavesCss,reinaLuaCss].join('\n'),RM_ID);
+ const cleanupStyle=ctx.ui.injectStyle([reinaShellCss,reinaHomeCss,reinaLibraryCss,reinaDetailsCss,reinaV32Css,reinaV34Css,reinaV35Css,reinaV37Css,reinaSavesCss,reinaLuaCss,reinaCollectionsCss].join('\n'),RM_ID);
  const libraryState={},favoriteState={},searchState={},savesState={},statsState={range:'30D'};
  const platforms=rmPlatformCards(ctx,query);
  const organize=makeOrganizer(ctx);
@@ -945,6 +945,14 @@ export default async function activate(ctx){
         luaImportSaved:id=>ctx.backend.call('lua_import_saved',id),
        hubKeyState:()=>ctx.backend.call('hub_key_state'),hubKeySave:key=>ctx.backend.call('hub_key_save',key),
        hubKeyClear:()=>ctx.backend.call('hub_key_clear'),hubSearch:term=>ctx.backend.call('hub_search',term),
+       openGameCollections:(game,done)=>openGameCollections(d,api,game,done),
+       openCollections:()=>openCollectionManager(d,api),
+       openCollection:id=>{if(!id)return;libraryState.category='col:'+id;libraryState.page=1;page='library';view.scrollTop=0;paint();},
+       steamCollections:()=>ctx.backend.call('steam_collections'),
+       steamLibrary:term=>query('steam_library',term),
+       steamKeyState:()=>ctx.backend.call('steam_key_state'),
+       steamKeySave:key=>ctx.backend.call('steam_key_save',key),
+       steamKeyClear:()=>ctx.backend.call('steam_key_clear'),
        hubUsage:()=>ctx.backend.call('hub_usage'),hubImage:url=>ctx.backend.call('hub_image',url),
        hubLookup:id=>ctx.backend.call('hub_lookup',id),steamName:id=>ctx.backend.call('steam_name',id),
        trainerCheck:(term,id)=>ctx.backend.call('trainer_check',term,id||''),
@@ -999,7 +1007,7 @@ export default async function activate(ctx){
        const panel=el('section',undefined,'rm-setting-panel');panel.append(el('h2','设置'),
          el('p','时长只读本机 Steam 客户端的缓存，不连接个人资料，不上传数据。'),
          el('p',localStatus(summary)),btn('重新读取本地记录',()=>{void loadSummary(true);paint();}));
-      view.append(panel,renderHubKeyPanel());return;
+      view.append(panel,renderHubKeyPanel(),renderSteamKeyPanel());return;
      }
      if(page==='stats'){
        renderStats(view,api,statsState);return;
@@ -1066,6 +1074,62 @@ export default async function activate(ctx){
       try{
         const r=await ctx.backend.call('hub_key_clear');
         state={saved:!!r?.saved,mask:String(r?.mask||'')};editing=false;repaint('');
+      }catch(e){note.textContent=String(e?.message||'清除失败。');}
+    }
+    repaint();
+    void readState();
+    return panel;
+  }
+  // Steam Web API Key 只用于「额外搜索 → 我的 Steam 库」读取完整拥有游戏；
+  // 不保存也能用本机索引。与 HubcapDB Key 相同：只存本机插件数据、只显示掩码。
+  function renderSteamKeyPanel(){
+    const panel=el('section',undefined,'rm-setting-panel rm-hub-key rm-steam-key');
+    panel.append(el('h2','Steam Web API Key'),
+      el('p','「额外搜索 → 我的 Steam 库」优先用它读取完整的拥有游戏列表；不保存 Key 时使用本机 Steam 索引和插件游戏库。'),
+      el('p','在 steamcommunity.com/dev/apikey 免费申请（域名可填 localhost）。Key 只保存在本机插件数据里，只显示掩码，不写入日志或发送给页面。'));
+    const line=el('div',undefined,'rm-form-line');
+    const input=el('input');input.type='password';input.autocomplete='off';input.spellcheck=false;
+    input.placeholder='粘贴 Steam Web API Key（32 位）';input.setAttribute('aria-label','Steam Web API Key');
+    const save=btn('保存 Key',()=>void doSave(),'rm-control rm-primary');
+    const cancel=btn('取消',()=>{editing=false;input.value='';repaint();});
+    const swap=btn('更换 Key',()=>{editing=true;repaint();input.focus();});
+    const clear=btn('清除 Key',()=>void doClear());
+    line.append(input,save,cancel);
+    const actions=el('div',undefined,'rm-form-line');actions.append(swap,clear);
+    const note=el('p',undefined,'rmd-note');note.setAttribute('role','status');
+    panel.append(line,actions,note);
+    let state={saved:false,mask:'',steamid64:'',account:''},editing=false;
+    function repaint(){
+      const typing=!state.saved||editing;
+      line.hidden=!typing;swap.hidden=!state.saved||editing;clear.hidden=!state.saved;clear.disabled=!state.saved;
+      const account=state.steamid64?'当前 Steam 账号 '+state.steamid64+'。':state.account==='steam_not_found'?'未找到本机 Steam 客户端。':state.account==='local_account_unknown'?'未识别到本机 Steam 账号，请登录 Steam。':'';
+      if(typing)note.textContent=(state.saved?'当前 '+state.mask+'，输入新的 Key 后保存即替换。':'尚未保存 Key，使用本机 Steam 索引。')+account;
+      else note.textContent='已保存 '+state.mask+'。'+account+'「我的 Steam 库」将使用 Steam API 查询。';
+    }
+    async function readState(){
+      try{
+        const r=await ctx.backend.call('steam_key_state');
+        state={saved:!!r?.saved,mask:String(r?.mask||''),steamid64:String(r?.steamid64||''),account:String(r?.account||'')};
+        repaint();
+      }catch(e){note.textContent='读取 Steam API Key 状态失败。';}
+    }
+    async function doSave(){
+      const value=input.value.trim();if(!value)return;
+      save.disabled=true;
+      try{
+        const r=await ctx.backend.call('steam_key_save',value);
+        state={saved:!!r?.saved,mask:String(r?.mask||''),steamid64:String(r?.steamid64||''),account:String(r?.account||'')};
+        input.value='';editing=false;repaint();toast('已保存 Steam Web API Key','success');
+      }catch(e){note.textContent=String(e?.message||'保存失败。');}
+      finally{save.disabled=false;}
+    }
+    async function doClear(){
+      const ok=await ctx.confirm('清除 Steam Web API Key','只清除本机插件里保存的 Key，Steam 账号上的 Key 仍然有效。继续？');
+      if(!ok)return;
+      try{
+        const r=await ctx.backend.call('steam_key_clear');
+        state={saved:!!r?.saved,mask:String(r?.mask||''),steamid64:String(r?.steamid64||''),account:String(r?.account||'')};
+        editing=false;repaint();
       }catch(e){note.textContent=String(e?.message||'清除失败。');}
     }
     repaint();
@@ -1656,7 +1720,168 @@ function makeOrganizer(ctx){
   let marks=read('game_marks_v1'), seen=read('library_seen_v1');
   const genres=new Map();
   const get=id=>marks[id]||{};
-  const labels=id=>[...new Set([...(get(id).tags||[]),...(genres.get(id)||[])])];
+
+  // ------------------------------------------------------------------
+  // Steam 式分类（多对多收藏集）：每个游戏可属于多个分类，可新建、
+  // 改名、删除、批量勾选、从本机 Steam 客户端导入，并继续兼容旧版
+  // game_marks_v1.tags（改动会同步写回，降级旧版仍能看到标签）。
+  // ------------------------------------------------------------------
+  const cleanName=value=>String(value??'').normalize('NFKC').replace(/\s+/g,' ').trim().slice(0,20);
+  const normName=value=>String(value??'').normalize('NFKC').trim().toLocaleLowerCase();
+  const idList=value=>[...new Set((value&&typeof value!=='string'&&typeof value[Symbol.iterator]==='function'?[...value]:[]).map(rmId).filter(Boolean))];
+  const makeColId=()=>'col-'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+  const cleanColId=value=>{const s=String(value??'').trim();return /^[A-Za-z0-9_-]{3,80}$/.test(s)?s:makeColId();};
+  function normalizeCollection(raw){
+    if(!raw||typeof raw!=='object')return null;
+    const name=cleanName(raw.name);if(!name)return null;
+    const ids=idList(raw.ids??raw.added);
+    return {id:cleanColId(raw.id),name,ids,createdAt:Number.isFinite(raw.createdAt)?raw.createdAt:Date.now()};
+  }
+  function loadCollections(){
+    const row=ctx.storage?.get('game_collections_v1',null);
+    const raw=Array.isArray(row)?row:(row&&typeof row==='object'&&Array.isArray(row.items)?row.items:null);
+    if(raw){
+      const items=[],names=new Set(),ids=new Set();
+      for(const item of raw){
+        const col=normalizeCollection(item);if(!col)continue;
+        if(ids.has(col.id))col.id=makeColId();
+        if(names.has(normName(col.name)))continue;
+        ids.add(col.id);names.add(normName(col.name));items.push(col);
+        if(items.length>=120)break;
+      }
+      return items;
+    }
+    // 首次升级：把旧版每个游戏的「自定义分类」迁移成 Steam 式分类。
+    const items=[],byName=new Map();
+    for(const [gid,entry] of Object.entries(marks)){
+      const id=rmId(gid);if(!id||!entry||typeof entry!=='object')continue;
+      for(const rawTag of (Array.isArray(entry.tags)?entry.tags:[])){
+        const name=cleanName(rawTag);if(!name)continue;
+        const key=normName(name);let col=byName.get(key);
+        if(!col){col={id:makeColId(),name,ids:[],createdAt:Date.now()};byName.set(key,col);items.push(col);}
+        if(!col.ids.includes(id))col.ids.push(id);
+        if(items.length>=120)break;
+      }
+      if(items.length>=120)break;
+    }
+    if(items.length){try{ctx.storage?.set?.('game_collections_v1',{version:1,items});}catch{}}
+    return items;
+  }
+  let collections=loadCollections();
+  const listeners=new Set();
+  function notify(){for(const fn of [...listeners]){try{fn();}catch{}}}
+  function subscribe(fn){if(typeof fn!=='function')return()=>{};listeners.add(fn);return()=>listeners.delete(fn);}
+  function colNames(id){
+    id=String(id);const out=[];
+    for(const c of collections)if(c.ids.includes(id))out.push(c.name);
+    return out;
+  }
+  function syncTags(nextItems,prevItems){
+    const affected=new Set();
+    for(const c of prevItems)for(const id of c.ids)affected.add(id);
+    for(const c of nextItems)for(const id of c.ids)affected.add(id);
+    const nextMarks={...marks};let changed=false;
+    for(const id of affected){
+      const names=[];for(const c of nextItems)if(c.ids.includes(id))names.push(c.name);
+      const old=nextMarks[id]||{},oldTags=Array.isArray(old.tags)?old.tags:[];
+      if(names.length===oldTags.length&&names.every((x,i)=>x===oldTags[i]))continue;
+      changed=true;
+      const entry={...old};
+      if(names.length)entry.tags=names;else delete entry.tags;
+      if(Object.keys(entry).length)nextMarks[id]=entry;else delete nextMarks[id];
+    }
+    if(changed){
+      if(!ctx.storage?.set||ctx.storage.set('game_marks_v1',nextMarks)===false)
+        throw Error('本机存储空间不足，分类未保存。');
+      marks=nextMarks;
+    }
+  }
+  function commit(nextItems){
+    const clean=[],seen=new Set();
+    for(const c of nextItems){
+      const col=normalizeCollection(c);if(!col)continue;
+      const key=normName(col.name);
+      if(seen.has(key))throw Error('已有同名分类：'+col.name);
+      seen.add(key);clean.push(col);
+    }
+    if(clean.length>120)throw Error('最多保存 120 个分类。');
+    const prev=collections;
+    if(ctx.storage?.set?.('game_collections_v1',{version:1,items:clean})===false)
+      throw Error('本机存储空间不足，分类未保存。');
+    syncTags(clean,prev);
+    collections=clean;notify();
+  }
+  const colById=id=>collections.find(c=>c.id===id);
+  const colByName=name=>{const key=normName(name);return collections.find(c=>normName(c.name)===key);};
+  function listCollections(){return collections.map(c=>({...c,ids:[...c.ids]}));}
+  function forGame(id){id=String(id);return collections.filter(c=>c.ids.includes(id)).map(c=>({...c,ids:[...c.ids]}));}
+  function createCollection(name,initial=[]){
+    const clean=cleanName(name);if(!clean)throw Error('分类名称不能为空，最多 20 个字。');
+    const exist=colByName(clean);if(exist)return {...exist,ids:[...exist.ids]};
+    if(collections.length>=120)throw Error('最多保存 120 个分类。');
+    const col={id:makeColId(),name:clean,ids:idList(initial),createdAt:Date.now()};
+    commit([...collections,col]);return col;
+  }
+  function renameCollection(id,name){
+    const col=colById(id);if(!col)throw Error('分类不存在。');
+    const clean=cleanName(name);if(!clean)throw Error('分类名称不能为空，最多 20 个字。');
+    const dup=colByName(clean);if(dup&&dup.id!==id)throw Error('已有同名分类：'+clean);
+    if(col.name===clean)return col;
+    commit(collections.map(c=>c.id===id?{...c,name:clean}:c));return colById(id);
+  }
+  function removeCollection(id){
+    if(!colById(id))return false;
+    commit(collections.filter(c=>c.id!==id));return true;
+  }
+  function setGameCollections(gameId,selected){
+    const gid=rmId(gameId);if(!gid)throw Error('无效的游戏编号。');
+    // selected 是分类 ID（col-...），不是 AppID，不能用只接受数字编号的 idList。
+    const values=selected&&typeof selected!=='string'&&typeof selected[Symbol.iterator]==='function'?[...selected]:[];
+    const pick=new Set(values.map(x=>String(x??'').trim()).filter(Boolean));
+    commit(collections.map(c=>{
+      const has=c.ids.includes(gid),want=pick.has(c.id);
+      if(has===want)return c;
+      return {...c,ids:want?[...c.ids,gid]:c.ids.filter(x=>x!==gid)};
+    }));
+  }
+  function toggleGame(colId,gameId){
+    const gid=rmId(gameId),col=colById(colId);if(!col||!gid)return false;
+    const has=col.ids.includes(gid);
+    commit(collections.map(c=>c.id===colId?{...c,ids:has?c.ids.filter(x=>x!==gid):[...c.ids,gid]}:c));
+    return !has;
+  }
+  function addGame(colId,gameId){
+    const gid=rmId(gameId),col=colById(colId);if(!col||!gid||col.ids.includes(gid))return false;
+    commit(collections.map(c=>c.id===colId?{...c,ids:[...c.ids,gid]}:c));return true;
+  }
+  function removeGame(colId,gameId){
+    const gid=rmId(gameId),col=colById(colId);if(!col||!gid||!col.ids.includes(gid))return false;
+    commit(collections.map(c=>c.id===colId?{...c,ids:c.ids.filter(x=>x!==gid)}:c));return true;
+  }
+  function setCollectionGames(colId,ids){
+    const col=colById(colId);if(!col)throw Error('分类不存在。');
+    const next=idList(ids);
+    if(next.length===col.ids.length&&next.every((x,i)=>x===col.ids[i]))return false;
+    commit(collections.map(c=>c.id===colId?{...c,ids:next}:c));return true;
+  }
+  function mergeCollections(imported){
+    const items=collections.map(c=>({...c,ids:[...c.ids]}));
+    let addedCols=0,addedLinks=0,skipped=0;
+    for(const raw of (Array.isArray(imported)?imported:[])){
+      const name=cleanName(raw?.name);const ids=idList(raw?.ids??raw?.added);
+      if(!name){skipped++;continue;}
+      let target=items.find(c=>normName(c.name)===normName(name));
+      if(!target){
+        if(items.length>=120){skipped++;continue;}
+        target={id:makeColId(),name,ids:[],createdAt:Date.now()};items.push(target);addedCols++;
+      }
+      for(const gid of ids)if(!target.ids.includes(gid)){target.ids.push(gid);addedLinks++;}
+    }
+    if(addedCols||addedLinks)commit(items);
+    return {collections:addedCols,links:addedLinks,skipped};
+  }
+
+  const labels=id=>[...new Set([...colNames(id),...(genres.get(id)||[])])];
   const added=id=>get(id).added||seen[id]||'';
   async function load(ids){
     const missing=ids.filter(id=>!genres.has(id));
@@ -1685,7 +1910,9 @@ function makeOrganizer(ctx){
     }
   }
   function save(id,entry){
-    const next={...marks,[id]:entry};
+    const nextEntry={...(entry||{}),tags:colNames(id)};
+    if(!nextEntry.tags.length)delete nextEntry.tags;
+    const next={...marks,[id]:nextEntry};
     if(!ctx.storage?.set||ctx.storage.set('game_marks_v1',next)===false)
       throw Error('本机存储空间不足，分类未保存。');
     marks=next;
@@ -1695,7 +1922,252 @@ function makeOrganizer(ctx){
     return {added:[...ids].map(added).filter(Boolean),done:[...ids].map(id=>get(id).done).filter(Boolean),
             since:seen.since||'',unknown:[...ids].filter(id=>!added(id)).length};
   }
-  return {load,observe,get,labels,genres,save,dates,added};
+  return {load,observe,get,labels,genres,save,dates,added,
+    colNames,subscribe,listCollections,forGame,findByName:colByName,byId:colById,
+    create:createCollection,rename:renameCollection,remove:removeCollection,
+    setGame:setGameCollections,setCollectionGames,toggleGame,addGame,removeGame,mergeCollections};
+}
+
+function rmOpenCollectionModal(doc,title){
+  const win=doc.defaultView||globalThis;
+  const backdrop=doc.createElement('div');backdrop.className='rm-col-backdrop';
+  const dialog=doc.createElement('section');dialog.className='rm-col-dialog';
+  dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');
+  dialog.setAttribute('aria-label',title);dialog.tabIndex=-1;
+  const head=doc.createElement('div');head.className='rm-col-head';
+  const heading=doc.createElement('h3');heading.textContent=title;
+  const close=doc.createElement('button');close.type='button';close.className='rm-col-x';
+  close.setAttribute('aria-label','关闭');close.textContent='×';
+  const content=doc.createElement('div');content.className='rm-col-body';
+  head.append(heading,close);dialog.append(head,content);backdrop.append(dialog);doc.body.append(backdrop);
+  let closed=false;const previous=doc.activeElement;
+  function closeFn(){
+    if(closed)return;closed=true;doc.removeEventListener('keydown',onKey,true);backdrop.remove();
+    try{previous?.focus?.({preventScroll:true});}catch{}
+  }
+  function onKey(ev){
+    if(closed)return;
+    if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();closeFn();return;}
+    if(ev.key!=='Tab')return;
+    const nodes=[...dialog.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex="0"]')]
+      .filter(el=>el.offsetParent!==null);
+    if(!nodes.length){ev.preventDefault();dialog.focus();return;}
+    const first=nodes[0],last=nodes[nodes.length-1];
+    if(ev.shiftKey&&(doc.activeElement===first||doc.activeElement===dialog)){ev.preventDefault();last.focus();}
+    else if(!ev.shiftKey&&(doc.activeElement===last||doc.activeElement===dialog)){ev.preventDefault();first.focus();}
+  }
+  close.addEventListener('click',closeFn);
+  backdrop.addEventListener('mousedown',ev=>{if(ev.target===backdrop)closeFn();});
+  doc.addEventListener('keydown',onKey,true);
+  win.setTimeout(()=>{if(!closed)dialog.focus({preventScroll:true});},0);
+  return {body:content,dialog,close:closeFn};
+}
+
+function rmColButton(doc,label,cls,onClick){
+  const btn=doc.createElement('button');btn.type='button';
+  btn.className='rm-col-btn'+(cls?' '+cls:'');btn.textContent=label;
+  btn.addEventListener('click',onClick);return btn;
+}
+
+function rmColInput(doc,value,placeholder,maxLength){
+  const input=doc.createElement('input');input.type='text';input.value=value||'';if(value)input.setAttribute('value',value);
+  input.placeholder=placeholder||'';input.maxLength=maxLength||20;input.autocomplete='off';input.spellcheck=false;
+  input.setAttribute('aria-label',placeholder||'输入');
+  return input;
+}
+
+// 单个游戏的分类选择器：Steam 商店标签条末尾的「+」和详情页「添加分类」都打开它。
+function openGameCollections(doc,api,game,onDone){
+  const org=api.organize,id=rmId(game?.id??game);
+  if(!id){api.toast?.('无效的游戏编号。','error');return null;}
+  const name=String(game?.name||('AppID '+id));
+  const modal=rmOpenCollectionModal(doc,'加入分类 · '+name);
+  const intro=doc.createElement('p');intro.className='rm-col-hint';
+  intro.textContent='每个游戏可以同时属于多个分类。勾选后保存，只修改插件内的分类，不改动 Steam 客户端。';
+  const list=doc.createElement('div');list.className='rm-col-pick-list';
+  const createForm=doc.createElement('form');createForm.className='rm-col-create';
+  const input=rmColInput(doc,'','新建分类名（最多 20 字）',20);
+  const add=rmColButton(doc,'新建并勾选','rm-col-primary',()=>{});
+  add.type='submit';createForm.append(input,add);
+  const footer=doc.createElement('div');footer.className='rm-col-foot';
+  const cancel=rmColButton(doc,'取消','',()=>modal.close());
+  const save=rmColButton(doc,'保存分类','rm-col-primary',()=>doSave());
+  footer.append(cancel,save);
+  modal.body.append(intro,list,createForm,footer);
+  const pending=[];let pendingSeq=0;
+  const selected=new Set(org.forGame(id).map(c=>c.id));
+  const norm=v=>String(v??'').normalize('NFKC').trim().toLocaleLowerCase();
+  function renderList(){
+    list.replaceChildren();
+    const cols=org.listCollections();
+    if(!cols.length&&!pending.length){
+      const empty=doc.createElement('p');empty.className='rm-col-empty';
+      empty.textContent='还没有分类，在下面输入名称新建一个。';list.append(empty);
+    }
+    for(const col of cols){
+      const row=doc.createElement('label');row.className='rm-col-option';
+      const cb=doc.createElement('input');cb.type='checkbox';cb.checked=selected.has(col.id);
+      cb.addEventListener('change',()=>{if(cb.checked)selected.add(col.id);else selected.delete(col.id);});
+      const text=doc.createElement('span');text.textContent=col.name;
+      const count=doc.createElement('small');count.textContent=col.ids.length+' 款';
+      row.append(cb,text,count);list.append(row);
+    }
+    for(const item of pending){
+      const row=doc.createElement('label');row.className='rm-col-option rm-col-new';
+      const cb=doc.createElement('input');cb.type='checkbox';cb.checked=selected.has(item.key);
+      cb.addEventListener('change',()=>{if(cb.checked)selected.add(item.key);else selected.delete(item.key);});
+      const text=doc.createElement('span');text.textContent=item.name;
+      const mark=doc.createElement('small');mark.textContent='新建';
+      row.append(cb,text,mark);list.append(row);
+    }
+  }
+  function addPending(raw){
+    const clean=String(raw??'').normalize('NFKC').replace(/\s+/g,' ').trim().slice(0,20);
+    if(!clean){api.toast?.('请输入分类名称。','error');return;}
+    const existing=org.findByName(clean);
+    if(existing){selected.add(existing.id);input.value='';renderList();return;}
+    const dup=pending.find(x=>norm(x.name)===norm(clean));
+    if(dup){selected.add(dup.key);input.value='';renderList();return;}
+    if(org.listCollections().length+pending.length>=120){api.toast?.('最多保存 120 个分类。','error');return;}
+    const key='__new_'+pendingSeq++;
+    pending.push({key,name:clean});selected.add(key);input.value='';renderList();
+  }
+  createForm.addEventListener('submit',ev=>{ev.preventDefault();addPending(input.value);input.focus();});
+  function doSave(){
+    try{
+      const finalIds=new Set([...selected].filter(x=>!String(x).startsWith('__new_')));
+      for(const item of pending){
+        if(!selected.has(item.key))continue;
+        const col=org.findByName(item.name)||org.create(item.name,[]);
+        finalIds.add(col.id);
+      }
+      org.setGame(id,finalIds);
+      modal.close();api.toast?.('已保存「'+name+'」的分类。','success');onDone?.();
+    }catch(err){api.toast?.(String(err?.message||'保存失败。'),'error');}
+  }
+  renderList();return modal;
+}
+
+// 某个分类的批量游戏勾选：保存时只修改这个分类的成员，保留不属于当前仓库的已有编号。
+function openCollectionGames(doc,api,colId,onDone){
+  const org=api.organize,initial=org.byId(colId);
+  if(!initial){api.toast?.('分类不存在。','error');return null;}
+  const items=Array.isArray(api.items)?api.items:[];
+  const modal=rmOpenCollectionModal(doc,'管理游戏 · '+initial.name);
+  const intro=doc.createElement('p');intro.className='rm-col-hint';
+  intro.textContent='勾选要放进「'+initial.name+'」的游戏，可先筛选再批量勾选。';
+  const tools=doc.createElement('div');tools.className='rm-col-tools';
+  const searchInput=rmColInput(doc,'','按游戏名或 AppID 筛选',80);searchInput.type='search';
+  const allBtn=rmColButton(doc,'勾选筛选结果','',()=>setVisible(true));
+  const noneBtn=rmColButton(doc,'取消筛选结果','',()=>setVisible(false));
+  tools.append(searchInput,allBtn,noneBtn);
+  const hint=doc.createElement('p');hint.className='rm-col-hint';hint.setAttribute('role','status');
+  const list=doc.createElement('div');list.className='rm-col-games';
+  const footer=doc.createElement('div');footer.className='rm-col-foot';
+  const cancel=rmColButton(doc,'取消','',()=>modal.close());
+  const save=rmColButton(doc,'保存选择','rm-col-primary',()=>doSave());
+  footer.append(cancel,save);
+  modal.body.append(intro,tools,hint,list,footer);
+  const picked=new Set(initial.ids);
+  const norm=s=>String(s??'').normalize('NFKC').trim().toLowerCase();
+  let visible=[];
+  function render(){
+    const q=norm(searchInput.value);
+    visible=items.filter(g=>{
+      const gid=String(g.id);if(!q)return true;
+      return gid===q||gid.includes(q)||norm(g.name).includes(q);
+    }).slice(0,600);
+    hint.textContent=visible.length?('显示 '+visible.length+' 款 · 已勾选 '+picked.size+' 款'):'没有匹配的游戏';
+    const frag=doc.createDocumentFragment();
+    for(const g of visible){
+      const gid=String(g.id),row=doc.createElement('label');row.className='rm-col-game';
+      const cb=doc.createElement('input');cb.type='checkbox';cb.checked=picked.has(gid);
+      cb.addEventListener('change',()=>{if(cb.checked)picked.add(gid);else picked.delete(gid);hint.textContent='已勾选 '+picked.size+' 款';});
+      const nameEl=doc.createElement('span');nameEl.textContent=String(g.name||('AppID '+gid));
+      const idEl=doc.createElement('small');idEl.textContent='AppID '+gid+(g.installed?' · 已安装':'');
+      row.append(cb,nameEl,idEl);frag.append(row);
+    }
+    if(!visible.length){const empty=doc.createElement('p');empty.className='rm-col-empty';empty.textContent='没有匹配的游戏。';frag.append(empty);}
+    list.replaceChildren(frag);
+  }
+  function setVisible(check){for(const g of visible){const gid=String(g.id);if(check)picked.add(gid);else picked.delete(gid);}render();}
+  searchInput.addEventListener('input',render);
+  function doSave(){
+    try{
+      org.setCollectionGames(colId,[...picked]);
+      modal.close();api.toast?.('已更新分类「'+initial.name+'」的 '+picked.size+' 款游戏。','success');onDone?.();
+    }catch(err){api.toast?.(String(err?.message||'保存失败。'),'error');}
+  }
+  render();return modal;
+}
+
+// 分类管理：新建、改名、删除、批量管理游戏，以及从本机 Steam 客户端导入分类。
+function openCollectionManager(doc,api){
+  const org=api.organize;
+  const modal=rmOpenCollectionModal(doc,'管理分类');
+  let steamNote='',importing=false;
+  function render(){
+    const body=modal.body;body.replaceChildren();
+    const intro=doc.createElement('p');intro.className='rm-col-hint';
+    intro.textContent='分类只保存在插件本地存储。可以新建、改名、删除，或为某个分类勾选多款游戏。';
+    const createForm=doc.createElement('form');createForm.className='rm-col-create';
+    const input=rmColInput(doc,'','新建分类（最多 20 字）',20);
+    const add=rmColButton(doc,'新建分类','rm-col-primary',()=>{});add.type='submit';
+    createForm.append(input,add);
+    createForm.addEventListener('submit',ev=>{
+      ev.preventDefault();
+      try{org.create(input.value);input.value='';api.toast?.('已新建分类。','success');render();}
+      catch(err){api.toast?.(String(err?.message||'新建失败。'),'error');}
+    });
+    const importRow=doc.createElement('div');importRow.className='rm-col-import';
+    const importBtn=rmColButton(doc,importing?'正在读取…':'从 Steam 导入分类','',()=>void doImport());
+    importBtn.disabled=importing;
+    const importHint=doc.createElement('span');importHint.className='rm-col-hint';
+    importHint.textContent=steamNote||'只读取并复制 Steam 客户端里的分类，不会修改 Steam 文件。';
+    importRow.append(importBtn,importHint);
+    const list=doc.createElement('div');list.className='rm-col-manage-list';
+    const cols=org.listCollections();
+    if(!cols.length){const empty=doc.createElement('p');empty.className='rm-col-empty';empty.textContent='还没有分类。';list.append(empty);}
+    for(const col of cols){
+      const row=doc.createElement('div');row.className='rm-col-manage-row';
+      const nameInput=rmColInput(doc,col.name,'分类名称',20);
+      const count=doc.createElement('span');count.className='rm-col-count';count.textContent=col.ids.length+' 款';
+      const actions=doc.createElement('div');actions.className='rm-col-row-actions';
+      const renameBtn=rmColButton(doc,'改名','',()=>{
+        try{org.rename(col.id,nameInput.value);api.toast?.('已改名。','success');render();}
+        catch(err){api.toast?.(String(err?.message||'改名失败。'),'error');}
+      });
+      const gamesBtn=rmColButton(doc,'管理游戏','',()=>openCollectionGames(doc,api,col.id,()=>render()));
+      const delBtn=rmColButton(doc,'删除','rm-col-danger',async()=>{
+        if(!(await api.confirm('删除分类「'+col.name+'」','只删除插件里的分类，不会删除游戏或 Steam 数据。继续？')))return;
+        try{org.remove(col.id);api.toast?.('已删除分类。','success');render();}
+        catch(err){api.toast?.(String(err?.message||'删除失败。'),'error');}
+      });
+      actions.append(renameBtn,gamesBtn,delBtn);
+      row.append(nameInput,count,actions);list.append(row);
+    }
+    const footer=doc.createElement('div');footer.className='rm-col-foot';
+    footer.append(rmColButton(doc,'完成','rm-col-primary',()=>modal.close()));
+    body.append(intro,createForm,importRow,list,footer);
+  }
+  async function doImport(){
+    if(importing)return;importing=true;steamNote='正在读取 Steam 本地分类…';render();
+    try{
+      const r=await api.steamCollections();
+      if(!r||r.status!=='ok'){
+        steamNote=({steam_not_found:'未找到本机 Steam 客户端。',local_account_unknown:'未识别到本机 Steam 账号，请登录 Steam 后重试。',error:'读取 Steam 分类失败。'})[r?.status]||'读取 Steam 分类失败。';
+        api.toast?.(steamNote,'error');
+      }else if(!Array.isArray(r.items)||!r.items.length){
+        steamNote='Steam 客户端里还没有自定义分类。';api.toast?.(steamNote,'info');
+      }else{
+        const m=org.mergeCollections(r.items);
+        steamNote='已从 Steam 读取 '+r.items.length+' 个分类：新增 '+m.collections+' 个，补充 '+m.links+' 条游戏分类关系。';
+        api.toast?.(m.collections||m.links?'已导入 Steam 分类。':'Steam 分类已是最新。','success');
+      }
+    }catch(err){steamNote='读取 Steam 分类失败：'+String(err?.message||'请稍后重试。');api.toast?.(steamNote,'error');}
+    finally{importing=false;render();}
+  }
+  render();return modal;
 }
 
 function renderReinaLibrary(body, api) {
@@ -1805,25 +2277,63 @@ function renderReinaLibrary(body, api) {
   const org=api.organize, category=node('select','sort');
   category.classList.add('rm-lib-category');
   category.setAttribute('aria-label','游戏分类');
-  category.addEventListener('change',()=>{state.category=category.value;state.page=1;update();});
-  function setCategories(finished){
+  category.addEventListener('change',()=>setCategory(category.value));
+  const colBar=node('div','colbar');
+  const colChips=node('div','colchips');
+  colBar.append(node('span','coltitle','分类'),colChips);
+  let colCounts=new Map();
+  function computeCounts(){
     const counts=new Map();
-    const add=k=>counts.set(k,(counts.get(k)||0)+1);
     for(const row of rows){
-      const tags=org.labels(row.id), progress=org.get(row.id).status;
-      if(!tags.length)add('unclassified');
-      for(const tag of tags)add('tag:'+tag);
-      if(progress)add('state:'+progress);
+      const cols=org.forGame(row.id),progress=org.get(row.id).status;
+      if(!cols.length)counts.set('unclassified',(counts.get('unclassified')||0)+1);
+      for(const c of cols)counts.set('col:'+c.id,(counts.get('col:'+c.id)||0)+1);
+      if(progress)counts.set('state:'+progress,(counts.get('state:'+progress)||0)+1);
     }
+    return counts;
+  }
+  function paintColChips(){
+    const active=state.category||'';
+    const make=(label,value,cls,glyph)=>{
+      const chip=button('',()=>setCategory(value),'colchip'+(cls?' '+cls:''));
+      chip.setAttribute('aria-pressed',String(active===value));
+      if(glyph)chip.append(node('span','colplusglyph','+'));
+      chip.append(node('span','collabel',label));
+      const n=value?colCounts.get(value):rows.length;
+      if(n!==undefined)chip.append(node('span','colcount',Number(n).toLocaleString('zh-CN')));
+      return chip;
+    };
+    colChips.replaceChildren(make('全部',''));
+    for(const col of org.listCollections())colChips.append(make(col.name,'col:'+col.id));
+    colChips.append(make('未分类','unclassified'));
+    const add=button('新建分类',()=>api.openCollections?.(),'colchip colaction');
+    add.prepend(node('span','colplusglyph','+'));
+    add.title='新建或管理分类';
+    const manage=button('管理分类',()=>api.openCollections?.(),'colchip colaction');
+    colChips.append(add,manage);
+  }
+  function setCategory(value){
+    state.category=value;state.page=1;category.value=value;paintColChips();update();
+  }
+  function setCategories(finished){
+    colCounts=computeCounts();
+    const cols=org.listCollections();
+    if(state.category&&state.category.startsWith('tag:')){
+      const hit=org.findByName(state.category.slice(4));
+      state.category=hit?'col:'+hit.id:'';
+    }
+    if(state.category&&state.category.startsWith('col:')&&!cols.some(c=>'col:'+c.id===state.category))state.category='';
     const opts=[['','全部分类'],...['想玩','在玩','已通关','搁置'].map(s=>['state:'+s,s]),
-      ...[...counts.keys()].filter(k=>k.startsWith('tag:')).sort((a,b)=>byName.compare(a,b)).map(k=>[k,k.slice(4)]),
+      ...cols.map(c=>['col:'+c.id,'分类：'+c.name]),
       ['unclassified','未分类']];
-    if(finished&&!opts.some(x=>x[0]===state.category))state.category='';
+    if(finished&&!opts.some(x=>x[0]===(state.category||'')))state.category='';
     category.replaceChildren();
     for(const [key,label] of opts){
-      const option=node('option','',label+(key?' ('+(counts.get(key)||0)+')':''));
+      const option=node('option','',label+(key?' ('+(colCounts.get(key)||0)+')':''));
       option.value=key;option.selected=(state.category||'')===key;category.append(option);
     }
+    category.value=state.category||'';
+    paintColChips();
   }
   setCategories(false);
   tools.append(segments,category,sort);
@@ -1875,7 +2385,7 @@ function renderReinaLibrary(body, api) {
     receipt.dataset.state=api.luaReceipt.state;
     root.append(receipt);
   }
-  root.append(counts, grid, empty, footer);
+  root.append(colBar, counts, grid, empty, footer);
   body.append(root);
 
   let current = [];
@@ -1980,8 +2490,16 @@ function renderReinaLibrary(body, api) {
       const c=state.category;
       if(!c)return true;
       if(c.startsWith('state:'))return org.get(row.id).status===c.slice(6);
-      const tags=org.labels(row.id);
-      return c==='unclassified'?!tags.length:tags.includes(c.slice(4));
+      if(c==='unclassified')return !org.forGame(row.id).length;
+      if(c.startsWith('col:')){
+        const cid=c.slice(4);
+        return org.forGame(row.id).some(col=>col.id===cid);
+      }
+      if(c.startsWith('tag:')){
+        const col=org.findByName(c.slice(4));
+        return col?col.ids.includes(row.id):org.labels(row.id).includes(c.slice(5));
+      }
+      return true;
     });
     if (state.sort === 'name') filtered.sort((a,b) => byName.compare(a.title,b.title));
     if (state.sort === 'id') filtered.sort((a,b) => Number(a.id) - Number(b.id));
@@ -2010,7 +2528,7 @@ function renderReinaLibrary(body, api) {
       showMessage('游戏仓库还是空的','刷新本地游戏列表，或在上方输入 AppID 查询 Steam 详情。','刷新游戏仓库',() => refresh.click());
     } else if (matches.length && (state.filter !== 'all'||state.category)) {
       showMessage('没有符合当前筛选条件的游戏','切换到全部游戏，保留当前搜索内容。','显示全部',()=>{
-        state.category=category.value='';state.filter='all';state.page=1;update();
+        state.category='';state.filter='all';state.page=1;setCategories(false);update();
       });
     } else {
       showMessage('没有找到游戏','试试其他游戏名、完整 AppID 或 Steam 商店链接。','清空搜索',() => reset(false));
@@ -2055,6 +2573,10 @@ function renderReinaLibrary(body, api) {
     if(!api.isActive())return;
     const prev=state.category;setCategories(true);
     if(changed||prev!==state.category)update();
+  });
+  const stopCollections=org.subscribe(()=>{
+    if(!root.isConnected){stopCollections?.();return;}
+    setCategories(true);update();
   });
   return root;
 }
@@ -2595,29 +3117,55 @@ function renderReinaDetails(body, api) {
   info.append(facts, api.platforms.row(id,'inline'), tags, notice);
   summary.append(poster, info);
   root.append(top, title, summary);
-  const org=api.organize, editor=el('details','rmd-organizer');
+  const org=api.organize;
+  // Steam 商店式标签条：我的分类（可点击跳到对应分类）+，以及 Steam 热门用户标签。
+  const colBox=el('div','rmd-collections');
+  const colHead=el('div','rmd-col-head');
+  const colTitle=el('strong','','我的分类');
+  const addColBtn=btn('添加分类','',()=>{api.openGameCollections?.({id,name});},'rmd-col-add');
+  colHead.append(colTitle,addColBtn);
+  const colChips=el('div','rmd-col-chips');
+  colBox.append(colHead,colChips);
+  info.append(colBox);
+  const steamBox=el('div','rmd-steam-tags');steamBox.hidden=true;
+  info.append(steamBox);
+  const editor=el('details','rmd-organizer');
   const toggle=el('summary'),auto=el('span','rmd-genre-summary'),form=el('form','rmd-mark-form');
-  toggle.append(el('strong','','分类与进度'),auto);
+  toggle.append(el('strong','','进度与入库日期'),auto);
   const field=(label,node)=>{
     const wrap=el('label');node.setAttribute('aria-label',label);
     wrap.append(el('span','',label),node);form.append(wrap);return node;
   };
-  const custom=field('自定义分类',el('input'));
-  custom.placeholder='例如：剧情、双人合作';custom.maxLength=180;custom.type='text';
   const stage=field('游戏进度',el('select'));
   for(const s of ['','想玩','在玩','已通关','搁置']){
     const option=el('option','',s||'未标记');option.value=s;stage.append(option);
   }
   const added=field('入库日期',el('input')), done=field('通关日期',el('input'));
   added.type=done.type='date';added.max=done.max=calendarDay();
-  const saveMarks=el('button','rmd-btn rmd-primary','保存分类');saveMarks.type='submit';
+  const saveMarks=el('button','rmd-btn rmd-primary','保存进度');saveMarks.type='submit';
   form.append(saveMarks);editor.append(toggle,form);info.append(editor);
   function describe(){
     const mark=org.get(id);
-    auto.textContent=[mark.status,...org.labels(id)].filter(Boolean).join(' · ')||'未分类';
+    auto.textContent=[mark.status,...org.colNames(id)].filter(Boolean).join(' · ')||'未分类';
+  }
+  function renderMyCollections(){
+    colChips.replaceChildren();
+    const cols=org.forGame(id);
+    if(!cols.length){colChips.append(el('span','rmd-col-empty','还没有分类'));}
+    for(const col of cols){
+      const chip=el('button','rmd-col-chip',col.name);chip.type='button';
+      chip.title='查看分类「'+col.name+'」里的游戏';
+      chip.addEventListener('click',()=>api.openCollection?.(col.id));
+      colChips.append(chip);
+    }
+    const quick=el('button','rmd-col-chip rmd-col-all','管理');quick.type='button';
+    quick.title='添加、移除或新建分类';
+    quick.addEventListener('click',()=>api.openGameCollections?.({id,name}));
+    colChips.append(quick);
+    describe();
   }
   const mark=org.get(id);
-  custom.value=(mark.tags||[]).join('、');stage.value=mark.status||'';
+  stage.value=mark.status||'';
   done.value=mark.done||'';added.value=org.added(id);
   function syncDone(){
     done.disabled=stage.value!=='已通关';
@@ -2626,14 +3174,55 @@ function renderReinaDetails(body, api) {
   syncDone();stage.addEventListener('change',syncDone);
   form.addEventListener('submit',e=>{
     e.preventDefault();
-    const labels=[...new Set(custom.value.split(/[,，、;；]/).map(t=>t.trim()).filter(Boolean))];
-    if(labels.length>8||labels.some(t=>t.length>20))return api.toast('最多 8 个分类，每个不超过 20 字。','error');
     if(!done.disabled&&!done.value)return api.toast('请选择通关日期。','error');
     try{
-      org.save(id,{tags:labels,status:stage.value,added:added.value,done:done.disabled?'':done.value});
-      describe();editor.open=false;api.toast('分类与进度已保存。','success');
+      org.save(id,{status:stage.value,added:added.value,done:done.disabled?'':done.value});
+      describe();editor.open=false;api.toast('进度与入库日期已保存。','success');
     }catch(error){api.toast(error.message,'error');}
   });
+  let steamTags=[];
+  function toggleSteamTag(tag){
+    try{
+      const col=org.findByName(tag);
+      if(col&&col.ids.includes(id)){
+        org.removeGame(col.id,id);api.toast('已从分类「'+tag+'」移除。','info');
+      }else{
+        const target=col||org.create(tag,[]);
+        org.addGame(target.id,id);api.toast('已加入分类「'+tag+'」。','success');
+      }
+    }catch(error){api.toast(String(error?.message||'操作失败。'),'error');}
+  }
+  function renderSteamTags(){
+    if(!steamTags.length){steamBox.hidden=true;return;}
+    steamBox.hidden=false;steamBox.replaceChildren();
+    const label=el('span','rmd-steam-label','Steam 热门标签');
+    const chips=el('div','rmd-steam-chips');
+    for(const tag of steamTags){
+      const col=org.findByName(tag),mine=!!(col&&col.ids.includes(id));
+      const chip=el('button','rmd-steam-chip',tag);chip.type='button';
+      chip.setAttribute('aria-pressed',String(mine));
+      chip.title=mine?'点击从分类「'+tag+'」移除':'点击加入分类「'+tag+'」';
+      chip.addEventListener('click',()=>toggleSteamTag(tag));
+      chips.append(chip);
+    }
+    const more=el('button','rmd-steam-chip rmd-steam-plus','+');more.type='button';
+    more.setAttribute('aria-label','选择或新建分类');more.title='选择或新建分类';
+    more.addEventListener('click',()=>api.openGameCollections?.({id,name}));
+    chips.append(more);
+    steamBox.append(label,chips);
+  }
+  function refreshCollectionsUI(){renderMyCollections();renderSteamTags();}
+  renderMyCollections();renderSteamTags();
+  const stopCols=org.subscribe(()=>{
+    if(!root.isConnected){stopCols?.();return;}
+    refreshCollectionsUI();
+  });
+  api.query('tags',id,()=>active()).then(r=>{
+    if(!active())return;
+    if(r?.status==='ok'&&Array.isArray(r.tags)&&r.tags.length){
+      steamTags=r.tags.map(t=>String(t)).filter(Boolean).slice(0,20);renderSteamTags();
+    }
+  }).catch(()=>{});
   describe();org.load([id]).then(()=>{if(active())describe();}).catch(()=>{});
 
   // Underlined tabs with keyboard navigation. No remote text is parsed as HTML.
@@ -3271,21 +3860,28 @@ function renderRmSearch(body,api,state){
   const b=(s,f,primary=false)=>{const n=el('button',s,'rm-control'+(primary?' rm-primary':''));n.type='button';n.addEventListener('click',f);return n;};
   const section=el('section',undefined,'rm-catalog rm-setting-panel rm-hub');body.append(section);
   section.append(el('h2','额外搜索'),
-    el('p','搜索 Steam 商店与 HubcapDB 清单。'));
+    el('p','搜索 Steam 商店、HubcapDB 清单，或直接查找我的 Steam 游戏库。'));
+  const scope=el('select');scope.setAttribute('aria-label','搜索来源');
+  for(const [value,text] of [['all','Steam 商店 + HubcapDB'],['library','我的 Steam 库']]){
+    const option=el('option',text);option.value=value;scope.append(option);
+  }
+  if(!['all','library'].includes(state.scope))state.scope='all';
+  scope.value=state.scope;
   const part=el('select');part.setAttribute('aria-label','下载内容');
   for(const [value,text] of [['full','完整清单'],['basegame','仅基础游戏'],['dlc','仅 DLC']]){
     const option=el('option',text);option.value=value;part.append(option);
   }
   const keyBar=el('div',undefined,'rm-hub-keybar');
   const usage=el('p',undefined,'rmd-note rm-hub-usage');usage.setAttribute('role','status');
+  const scopeHint=el('p',undefined,'rmd-note rm-hub-scopehint');scopeHint.setAttribute('role','status');
   const form=el('form',undefined,'rm-form-line'), input=el('input'), submit=el('button','搜索','rm-control rm-primary');
   input.type='search';input.maxLength=100;input.value=state.term||'';
   input.placeholder='游戏名称、AppID 或 Steam 商店链接';input.setAttribute('aria-label','搜索游戏');
   submit.type='submit';
-  form.append(input,part,submit);
+  form.append(input,scope,part,submit);
   const note=el('p',undefined,'rmd-note');note.setAttribute('role','status');
   const grid=el('div',undefined,'rm-hub-grid');
-  section.append(keyBar,usage,form,note,grid);
+  section.append(keyBar,usage,form,scopeHint,note,grid);
 
   let hubKey={saved:false,mask:''};
   function paintKeyBar(){
@@ -3303,7 +3899,38 @@ function renderRmSearch(body,api,state){
         +(r.allowed===false?' · 当前不可请求':'');
     }catch(e){usage.textContent=String(e?.message||'');}
   }
+  let libraryHintSeq=0;
+  function applyScope(){
+    const library=scope.value==='library';
+    part.hidden=library;keyBar.hidden=library;usage.hidden=library;
+    input.placeholder=library?'搜索我的 Steam 库（游戏名或 AppID）':'游戏名称、AppID 或 Steam 商店链接';
+    input.setAttribute('aria-label',library?'搜索我的 Steam 库':'搜索游戏');
+    const hint=library
+      ?'通过 Steam API 查找你拥有的游戏；未配置 Steam Web API Key 时使用本机 Steam 索引。'
+      :'同时搜索 Steam 商店目录和 HubcapDB 清单；切到「我的 Steam 库」可按库内游戏查找并直接加入分类。';
+    scopeHint.replaceChildren(d.createTextNode(hint));
+    if(library){
+      const link=b('Steam API 设置',()=>api.go('settings'));link.classList.add('rm-hub-scopelink');
+      scopeHint.append(' ',link);
+      const my=++libraryHintSeq;
+      Promise.resolve().then(()=>api.steamKeyState?.()).then(r=>{
+        if(my!==libraryHintSeq||scope.value!=='library'||!r)return;
+        const tag=r.saved?'已保存 Steam API Key':'未保存 Steam API Key，当前使用本机索引';
+        scopeHint.replaceChildren(d.createTextNode(hint+' · '+tag+'。'));
+        const link2=b('Steam API 设置',()=>api.go('settings'));link2.classList.add('rm-hub-scopelink');
+        scopeHint.append(' ',link2);
+      }).catch(()=>{});
+    }else libraryHintSeq++;
+  }
+  scope.addEventListener('change',()=>{
+    state.scope=scope.value;applyScope();
+    const term=input.value.trim();
+    if(term)void search(term);
+    else if(!Array.isArray(state.items)||!state.items.length)
+      note.textContent=state.scope==='library'?'输入游戏名或 AppID，查找我的 Steam 库。':'输入游戏名、AppID 或商店链接开始搜索。';
+  });
   paintKeyBar();
+  applyScope();
   Promise.resolve().then(()=>api.hubKeyState()).then(r=>{
     if(r?.status==='ok'){hubKey={saved:!!r.saved,mask:String(r.mask||'')};paintKeyBar();if(hubKey.saved)void readUsage();}
   }).catch(()=>{});
@@ -3358,12 +3985,24 @@ function renderRmSearch(body,api,state){
     const title=el('strong',name,'rm-hub-name');title.title=name;
     const meta=el('div',undefined,'rm-hub-meta');
     meta.append(el('span','AppID '+id+(row.date?' · '+row.date:''),'rm-catalog-id'),badge);
+    if(row.owned||row.source==='library'||state.scope==='library')meta.append(el('span','库内','rm-hub-owned'));
+    if(row.installed)meta.append(el('span','已安装','rm-hub-installed'));
+    if(Number.isFinite(row.minutes)&&row.minutes>0)
+      meta.append(el('span','已玩 '+(Math.round(row.minutes/6)/10).toLocaleString('zh-CN')+' 小时','rm-hub-playtime'));
     info.append(title,meta);
+    const myCols=api.organize?.forGame?api.organize.forGame(id):[];
+    if(myCols.length){
+      const colLine=el('div',undefined,'rm-hub-cols');
+      for(const col of myCols.slice(0,6))colLine.append(el('span',col.name,'rm-hub-colchip'));
+      if(myCols.length>6)colLine.append(el('span','+'+(myCols.length-6),'rm-hub-colchip'));
+      info.append(colLine);
+    }
     const actions=el('div',undefined,'rm-hub-actions');
     // manifest_available=false 只是提示；站点仍可能回 404，届时后端会给出明确提示。
-    actions.append(b('下载并导入',()=>void importLua(id,name,row,true),true),
-      b('下载到插件',()=>void importLua(id,name,row)),
-      b('查看详情',()=>api.openGame(api.items.find(x=>x.id===id)||{id,name,installed:false})));
+    actions.append(b('加入分类',()=>api.openGameCollections?.({id,name})),
+      b('查看详情',()=>api.openGame(api.items.find(x=>String(x.id)===id)||{id,name,installed:row.installed===true})),
+      b('下载并导入',()=>void importLua(id,name,row,true),true),
+      b('下载到插件',()=>void importLua(id,name,row)));
     node.append(art,info,actions,api.platforms.row(id));
     return node;
   }
@@ -3372,9 +4011,14 @@ function renderRmSearch(body,api,state){
     for(const row of list){const node=card(row);if(node)grid.append(node);}
     note.textContent=text;
     if(!list.length){
-      note.append(' ',b('在 Steam 商店搜索',async()=>{
-        try{await api.openStoreSearch(state.term);}catch(e){api.toast(String(e?.message||'暂时无法打开 Steam 商店'),'error');}
-      }));
+      if(state.scope==='library'){
+        note.append(' ',b('去设置 Steam API Key',()=>api.go('settings')),' ',
+          b('改搜 Steam 商店',()=>{scope.value='all';state.scope='all';applyScope();const term=input.value.trim();if(term)void search(term);}));
+      }else{
+        note.append(' ',b('在 Steam 商店搜索',async()=>{
+          try{await api.openStoreSearch(state.term);}catch(e){api.toast(String(e?.message||'暂时无法打开 Steam 商店'),'error');}
+        }));
+      }
     }
     state.items=list;state.note=text;
   }
@@ -3407,11 +4051,17 @@ function renderRmSearch(body,api,state){
     }catch(e){note.textContent=String(e?.message||'下载或导入失败。');}
   }
   // AppID 一律走精确查询，拿回真实游戏名和封面，不再用「AppID 数字」当标题。
+  function appIdInTerm(term){
+    return rmId(term)||rmId(term.match(/^appid\s*[:： ]?\s*(\d+)$/i)?.[1])
+      ||rmId(term.match(/^https:\/\/store\.steampowered\.com\/app\/(\d+)(?:[/?#].*)?$/i)?.[1]);
+  }
   async function fromAppId(id){
-    let row={id,name:'AppID '+id,ready:null,image:'',date:''};
+    const local=(api.items||[]).find(g=>String(g.id)===id);
+    let row={id,name:local?.name||'AppID '+id,ready:null,image:'',date:'',
+      owned:!!local,installed:local?.installed===true};
     try{
       const hit=await api.hubLookup(id);
-      if(hit?.found)row={id,name:hit.name||row.name,ready:hit.ready,image:hit.image||'',date:hit.date||''};
+      if(hit?.found)row={...row,name:hit.name||row.name,ready:hit.ready,image:hit.image||'',date:hit.date||''};
     }catch{}
     if(!row.name||row.name==='AppID '+id){
       try{
@@ -3421,13 +4071,67 @@ function renderRmSearch(body,api,state){
     }
     return row;
   }
+  // 我的 Steam 库：优先官方 Web API（GetOwnedGames），无 Key 或失败时用本机索引；
+  // 再与插件仓库里的游戏合并（仓库里有名字、已安装状态，可直接补全本机索引缺的名字）。
+  async function runLibrarySearch(term,op){
+    grid.replaceChildren();note.textContent='正在查找我的 Steam 库…';
+    const res=await api.query('steam_library',term,()=>op===seq).catch(()=>({status:'error'}));
+    if(op!==seq||!section.isConnected)return;
+    const id=appIdInTerm(term);
+    const raw=String(term).normalize('NFKC').trim().toLowerCase();
+    const localRows=[],localMap=new Map();
+    for(const g of (Array.isArray(api.items)?api.items:[])){
+      const gid=rmId(g.id);if(!gid)continue;
+      const name=String(g.name||('AppID '+gid));
+      if(id){if(gid!==id)continue;}
+      else if(!name.toLowerCase().includes(raw)&&!gid.includes(raw))continue;
+      const row={id:gid,name,installed:g.installed===true,owned:true,source:'library',minutes:0};
+      localRows.push(row);localMap.set(gid,row);
+    }
+    const backendRows=res?.status==='ok'&&Array.isArray(res.items)?res.items:[];
+    const merged=[],seen=new Set();
+    for(const row of backendRows){
+      const gid=rmId(row.id);if(!gid||seen.has(gid))continue;seen.add(gid);
+      const local=localMap.get(gid);
+      let name=String(row.name||('AppID '+gid));
+      if(local&&name==='AppID '+gid)name=local.name;
+      merged.push({id:gid,name,ready:null,image:'',date:'',owned:true,source:'library',
+        installed:row.installed===true||local?.installed===true,minutes:Number(row.minutes)||0,fromApi:res.source==='api'});
+    }
+    for(const row of localRows)if(!seen.has(row.id)){seen.add(row.id);merged.push({...row,ready:null,image:'',date:''});}
+    state.status=merged.length?'ok':'fail';
+    let text='';
+    if(res?.status==='ok'){
+      const src=res.source==='api'?'Steam Web API':res.source==='local'?'本机 Steam 索引':String(res.source||'Steam');
+      const parts=[src+'：已载入 '+Number(res.total||0).toLocaleString('zh-CN')+' 款拥有的游戏'];
+      if(res.source!=='api'&&(res.api==='no_key'||res.api==='invalid_key'))
+        parts.push('（在设置保存 Steam Web API Key 可查询完整库）');
+      if(res.message)parts.push('；'+res.message);
+      parts.push(' · 匹配 '+merged.length+' 项');
+      if(res.truncated)parts.push('（仅显示前 80 项）');
+      text=parts.join('');
+    }else if(res?.status==='steam_not_found'||res?.status==='local_account_unknown'){
+      text=(res.message||'未识别到本机 Steam 账号。')+'当前只搜索插件游戏库。';
+    }else if(res?.status==='busy'){text='Steam 库查询排队中，请稍后重试。';}
+    else{text=res?.message||'读取 Steam 库失败，当前只显示插件游戏库中的匹配项。';}
+    paintRows(merged,merged.length?text+'。':text);
+    // 只有 AppID 的精确结果再补一次真实名称，不阻塞主结果。
+    const unknown=merged.filter(r=>r.name==='AppID '+r.id).slice(0,3);
+    if(unknown.length){
+      Promise.all(unknown.map(async r=>{
+        try{const alt=await api.steamName(r.id);if(alt?.status==='ok'&&alt.name&&r.name==='AppID '+r.id)r.name=alt.name;}catch{}
+      })).then(()=>{if(op===seq&&section.isConnected&&Array.isArray(state.items))paintRows(state.items,state.note||text);});
+    }
+  }
   async function search(term){
     const op=++seq;
     state.term=term;state.status='loading';submit.disabled=true;
-    grid.replaceChildren();note.textContent='正在搜索 HubcapDB 和 Steam 目录…';
+    const mode=scope.value;
+    grid.replaceChildren();
+    note.textContent=mode==='library'?'正在查找我的 Steam 库…':'正在搜索 HubcapDB 和 Steam 目录…';
     try{
-      const id=rmId(term)||rmId(term.match(/^appid\s*[:： ]?\s*(\d+)$/i)?.[1])
-        ||rmId(term.match(/^https:\/\/store\.steampowered\.com\/app\/(\d+)(?:[/?#].*)?$/i)?.[1]);
+      if(mode==='library'){await runLibrarySearch(term,op);return;}
+      const id=appIdInTerm(term);
       if(id){
         const row=await fromAppId(id);
         if(op!==seq)return;
@@ -3450,6 +4154,9 @@ function renderRmSearch(body,api,state){
         // Steam 目录里的条目清单状态未知，标记成 null 让按钮仍可尝试。
         if(rid&&!seen.has(rid)){seen.add(rid);merged.push({id:rid,name:String(row.name||('AppID '+rid)),ready:null,image:'',date:''});}
       }
+      const ownedIds=new Set((api.items||[]).map(g=>String(g.id)));
+      const installedIds=new Set((api.items||[]).filter(g=>g.installed===true).map(g=>String(g.id)));
+      for(const row of merged){row.owned=ownedIds.has(String(row.id));row.installed=installedIds.has(String(row.id));}
       state.status=merged.length?'ok':'fail';
       const withList=hubRows.filter(r=>r.ready!==false).length;
       const extra=merged.length-hubRows.length;
@@ -3471,8 +4178,13 @@ function renderRmSearch(body,api,state){
     // 回到本页时恢复上一次结果，不重复请求。
     paintRows(state.items,state.note||'上一次的搜索结果。');
   }else{
-    paintRows([],'输入游戏名、AppID 或商店链接开始搜索。');
+    paintRows([],state.scope==='library'?'输入游戏名或 AppID，查找我的 Steam 库。':'输入游戏名、AppID 或商店链接开始搜索。');
   }
+  const stopSearchCols=api.organize?.subscribe?.(()=>{
+    if(!section.isConnected){stopSearchCols?.();return;}
+    if(Array.isArray(state.items)&&state.items.length)paintRows(state.items,state.note||'');
+    else if(typeof state.note==='string'&&state.note)note.textContent=state.note;
+  });
 }
 
 const reinaV32Css=`
@@ -3759,6 +4471,102 @@ const reinaV37Css=`
 @media (prefers-reduced-motion:reduce){.rm-probe{animation:none!important}}
 `;
 
+const reinaCollectionsCss=`
+/* Steam 式分类：仓库置顶分类条 */
+.rm-library .rm-lib-colbar{position:sticky;top:0;z-index:7;display:flex;align-items:flex-start;gap:9px;margin:0 -6px 2px;padding:9px 6px 10px;background:linear-gradient(#f5f8fb 84%,rgba(245,248,251,0));border-bottom:1px solid #e3ebf4}
+.rm-library .rm-lib-coltitle{flex:none;padding-top:6px;font-size:12px;font-weight:650;color:#60758d;letter-spacing:.04em}
+.rm-library .rm-lib-colchips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.rm-library .rm-lib-colchip{display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:4px 11px;border:1px solid #d3e2f2;border-radius:999px;background:#eef5fd;color:#1c5c99;font-size:12.5px;font-weight:600;line-height:1.35;white-space:nowrap}
+.rm-library .rm-lib-colchip:hover{background:#e0efff;border-color:#9bc2ea;color:#10539a}
+.rm-library .rm-lib-colchip[aria-pressed="true"]{background:#1768bf;border-color:#1768bf;color:#fff;box-shadow:0 2px 7px #1768bf33}
+.rm-library .rm-lib-colcount{font-size:11px;font-weight:500;opacity:.78;font-variant-numeric:tabular-nums}
+.rm-library .rm-lib-colplusglyph{font-size:14px;font-weight:600;line-height:1}
+.rm-library .rm-lib-colaction{border-style:dashed;background:#fff;color:#48698c}
+.rm-library .rm-lib-colaction:hover{background:#eef6ff;color:#125eb4}
+@media (max-width:640px){.rm-library .rm-lib-coltitle{display:none}.rm-library .rm-lib-colbar{padding-top:8px}}
+/* 详情页：我的分类标签条 + Steam 热门用户标签 */
+.rm-details .rmd-collections{margin-top:18px;min-width:0}
+.rm-details .rmd-col-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin-bottom:7px}
+.rm-details .rmd-col-head strong{font-size:13px;font-weight:650;line-height:1.6}
+.rm-details .rmd-col-add{border:1px dashed #b9cfe5;border-radius:999px;padding:3px 11px;font-size:12.5px;background:#f5f9fe;color:#1768bf}
+.rm-details .rmd-col-add:hover{background:#e7f2ff}
+.rm-details .rmd-col-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.rm-details .rmd-col-chip{border:1px solid #c6dcf2;background:#e8f2fd;color:#185a97;border-radius:7px;padding:4px 11px;font-size:13px;font-weight:600;line-height:1.45;cursor:pointer;transition:background .14s,color .14s,border-color .14s}
+.rm-details .rmd-col-chip:hover{background:#1768bf;border-color:#1768bf;color:#fff}
+.rm-details .rmd-col-chip.rmd-col-all{border-style:dashed;background:#fff;color:#55708c;font-weight:500}
+.rm-details .rmd-col-chip.rmd-col-all:hover{background:#eaf3fd;color:#135ca8;border-color:#9bc2ea}
+.rm-details .rmd-col-empty{font-size:13px;color:#6b7f95}
+.rm-details .rmd-steam-tags{margin-top:15px;min-width:0}
+.rm-details .rmd-steam-label{display:block;font-size:12.5px;color:#687b90;margin-bottom:7px}
+.rm-details .rmd-steam-chips{display:flex;flex-wrap:wrap;gap:6px}
+.rm-details .rmd-steam-chip{border:1px solid #d6e1ed;background:#f1f5fa;color:#3f5a75;border-radius:5px;padding:4px 11px;font-size:13px;line-height:1.45;cursor:pointer;transition:background .14s,color .14s,border-color .14s}
+.rm-details .rmd-steam-chip:hover{background:#e4f0fd;border-color:#a8c9ea;color:#135ca8}
+.rm-details .rmd-steam-chip[aria-pressed="true"]{background:#dcecfb;border-color:#6da7de;color:#0f579c;font-weight:650}
+.rm-details .rmd-steam-chip[aria-pressed="true"]:before{content:"✓ ";font-size:11px}
+.rm-details .rmd-steam-plus{min-width:34px;font-size:16px;font-weight:600;padding:2px 10px;line-height:1.25}
+/* 搜索页：库内标记与分类标签 */
+.rm-hub [hidden]{display:none!important}
+.rm-hub .rm-hub-scopehint{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;color:#516b85}
+.rm-hub .rm-hub-scopelink{min-height:28px;padding:2px 9px;font-size:12px;border-radius:8px}
+.rm-hub .rm-hub-owned{padding:1px 7px;border-radius:999px;background:#e8f2fd;color:#175a97;font-size:11px;line-height:1.5;font-weight:600;white-space:nowrap}
+.rm-hub .rm-hub-installed{padding:1px 7px;border-radius:999px;background:#e2f6ec;color:#0f6b45;font-size:11px;line-height:1.5;white-space:nowrap}
+.rm-hub .rm-hub-playtime{padding:1px 7px;border-radius:999px;background:#eef4fb;color:#496b8c;font-size:11px;line-height:1.5;white-space:nowrap}
+.rm-hub .rm-hub-cols{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
+.rm-hub .rm-hub-colchip{padding:1px 7px;border-radius:5px;background:#edf5fe;color:#1b5f9f;font-size:11px;line-height:1.55;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 分类选择、管理与 Steam 导入弹窗（挂在 body 上，独立于 shell 样式） */
+.rm-col-backdrop{position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(9,22,38,.46);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);font:14px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif;color:#18283c;box-sizing:border-box}
+.rm-col-backdrop *{box-sizing:border-box}
+.rm-col-dialog{display:flex;flex-direction:column;width:min(580px,100%);max-height:min(86vh,780px);overflow:hidden;border:1px solid #d8e3ef;border-radius:19px;background:#fff;box-shadow:0 24px 70px rgba(9,26,46,.32);outline:none}
+.rm-col-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 18px 12px;border-bottom:1px solid #e6edf5;background:#fbfdff}
+.rm-col-head h3{margin:0;font-size:17px;font-weight:680;line-height:1.45;color:#182b42;overflow-wrap:anywhere}
+.rm-col-x{flex:none;width:32px;height:32px;border:0;border-radius:50%;background:#edf3fa;color:#4c6784;font-size:20px;line-height:1;cursor:pointer}
+.rm-col-x:hover{background:#dfeaf8;color:#124f92}
+.rm-col-body{display:flex;flex-direction:column;gap:11px;padding:14px 18px 16px;overflow:auto;min-height:0}
+.rm-col-hint{margin:0;color:#587089;font-size:12.5px;line-height:1.65;overflow-wrap:anywhere}
+.rm-col-pick-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(170px,100%),1fr));gap:7px;max-height:min(38vh,320px);overflow:auto;padding:2px}
+.rm-col-option{display:flex;align-items:center;gap:8px;min-width:0;padding:8px 10px;border:1px solid #dbe5f0;border-radius:10px;background:#fbfdff;cursor:pointer}
+.rm-col-option:hover{border-color:#a7c8e9;background:#f1f8ff}
+.rm-col-option input{flex:none;width:16px;height:16px;accent-color:#1768bf;margin:0}
+.rm-col-option span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:#23405e}
+.rm-col-option small{flex:none;color:#71859a;font-size:11px}
+.rm-col-option.rm-col-new{border-style:dashed;border-color:#a8c9e9;background:#f6fbff}
+.rm-col-create{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rm-col-create input,.rm-col-tools input,.rm-col-manage-row input{flex:1 1 210px;min-width:0;height:36px;padding:6px 10px;border:1px solid #cbd9e8;border-radius:9px;background:#fff;color:#1b3048;font:inherit;font-size:13px}
+.rm-col-create input:focus,.rm-col-tools input:focus,.rm-col-manage-row input:focus{outline:2px solid #4c8fd8;outline-offset:1px;border-color:#6ba4de}
+.rm-col-btn{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:6px 12px;border:1px solid #d2deeb;border-radius:9px;background:#fff;color:#31506f;font:inherit;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+.rm-col-btn:hover:not(:disabled){background:#edf5ff;border-color:#a9c8e8;color:#135ca8}
+.rm-col-btn:disabled{opacity:.55;cursor:default}
+.rm-col-btn.rm-col-primary{background:#1768bf;border-color:#1768bf;color:#fff}
+.rm-col-btn.rm-col-primary:hover:not(:disabled){background:#0f57a4;border-color:#0f57a4;color:#fff}
+.rm-col-btn.rm-col-danger{color:#a33a3a;border-color:#ecd0d0}
+.rm-col-btn.rm-col-danger:hover:not(:disabled){background:#fdf0f0;border-color:#e0b1b1;color:#8f2626}
+.rm-col-foot{display:flex;justify-content:flex-end;gap:8px;padding-top:4px}
+.rm-col-empty{margin:0;padding:16px 10px;text-align:center;color:#73869a;font-size:13px}
+.rm-col-import{display:flex;flex-wrap:wrap;align-items:center;gap:7px 10px;padding:9px 11px;border:1px dashed #c8dbee;border-radius:11px;background:#f8fbff}
+.rm-col-import .rm-col-hint{flex:1 1 220px}
+.rm-col-manage-list{display:flex;flex-direction:column;gap:6px;max-height:min(40vh,360px);overflow:auto;padding-right:2px}
+.rm-col-manage-row{display:flex;flex-wrap:wrap;align-items:center;gap:7px;padding:8px 9px;border:1px solid #dfe8f1;border-radius:11px;background:#fbfdff}
+.rm-col-manage-row input{flex:1 1 130px;height:33px;font-weight:600}
+.rm-col-count{flex:none;min-width:44px;text-align:right;color:#5a728b;font-size:12px;font-variant-numeric:tabular-nums}
+.rm-col-row-actions{display:flex;gap:5px;flex:none;flex-wrap:wrap}
+.rm-col-row-actions .rm-col-btn{min-height:31px;padding:4px 9px;font-size:12px}
+.rm-col-tools{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+.rm-col-games{display:flex;flex-direction:column;gap:4px;max-height:min(36vh,320px);overflow:auto;padding:2px;border:1px solid #e1e9f2;border-radius:11px;background:#fbfdff}
+.rm-col-game{display:flex;align-items:center;gap:8px;min-width:0;padding:6px 9px;border-radius:8px;cursor:pointer}
+.rm-col-game:hover{background:#eef6ff}
+.rm-col-game input{flex:none;width:15px;height:15px;accent-color:#1768bf;margin:0}
+.rm-col-game span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#203b58;font-size:13px}
+.rm-col-game small{flex:none;color:#73869a;font-size:11px}
+/* 设置页 Steam Key 面板间距 */
+.rm-steam-key{margin-top:14px}
+@media (max-width:560px){
+ .rm-col-backdrop{padding:10px}
+ .rm-col-dialog{max-height:92vh;border-radius:16px}
+ .rm-col-head{padding:12px 14px 10px}
+ .rm-col-body{padding:12px 14px 14px}
+ .rm-col-row-actions{width:100%;justify-content:flex-end}
+}
+`;
 const reinaSavesCss=`
 .rm-saves{--sv-line:#e0e6ef;--sv-blue:#1768bf;--sv-quiet:#607188;color:#182740;min-width:0;width:100%;container-type:inline-size}
 .rm-saves>h2{margin:0 0 6px;font-size:23px}

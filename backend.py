@@ -95,10 +95,10 @@ def _lua_check_identity(id_, name, text):
     return ('第 %d 行的编号与当前游戏一致。' % hint[1] if hint else
             '未识别到唯一的游戏编号，仅按文本保存。')
 
-def steam_json(base, params):
+def steam_json(base, params, timeout=5):
     headers = {'User-Agent': 'GameLibraryPlus/3.1', 'Accept': 'application/json'}
     req = Request(base + '?' + urlencode(params), headers=headers)
-    with build_opener(NoRedirect()).open(req, timeout=5) as stream:
+    with build_opener(NoRedirect()).open(req, timeout=timeout) as stream:
         data = stream.read(5_000_001)
         if len(data) > 5_000_000:
             raise ValueError('Steam response too large')
@@ -160,6 +160,202 @@ def fetch_catalog(term):
         seen.add(id_)
         out.append({'id':id_,'name':plain(entry.get('name')) or 'AppID '+id_})
     return {'status':'ok','items':out}
+
+def fetch_tags(id_):
+    """Steam 商店页上的热门用户标签，和商店页的标签条一致。"""
+    clean = appid(id_)
+    url = 'https://store.steampowered.com/app/%s/?l=schinese&cc=CN' % clean
+    headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+                      '(KHTML, like Gecko) Chrome/124.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml',
+        'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.6',
+        'Cookie': 'birthtime=315532800; lastagecheckage=1-0-1980; wants_mature_content=1',
+    }
+    try:
+        req = Request(url, headers=headers)
+        with build_opener(NoRedirect()).open(req, timeout=8) as stream:
+            raw = stream.read(2_000_001)
+        if len(raw) > 2_000_000:
+            raise ValueError('store page too large')
+        text = raw.decode('utf-8', 'replace')
+        tags, seen = [], set()
+        for match in re.finditer(r'class="app_tag"[^>]*>\s*([^<]{1,80}?)\s*<', text):
+            name = plain(unescape(match.group(1))).strip()[:24]
+            key = name.casefold()
+            if name and key not in seen:
+                seen.add(key)
+                tags.append(name)
+            if len(tags) >= 20:
+                break
+        if not tags:
+            modal = re.search(r'InitAppTagModal\s*\(\s*\d+\s*,\s*(\[.*?\])', text, re.S)
+            if modal:
+                try:
+                    for row in json.loads(modal.group(1)):
+                        if not isinstance(row, dict):
+                            continue
+                        name = plain(row.get('name')).strip()[:24]
+                        key = name.casefold()
+                        if name and key not in seen:
+                            seen.add(key)
+                            tags.append(name)
+                        if len(tags) >= 20:
+                            break
+                except (ValueError, TypeError):
+                    pass
+        return {'status': 'ok', 'tags': tags} if tags else {'status': 'missing'}
+    except (OSError, ValueError, HTTPError):
+        return {'status': 'error'}
+
+def _steam_library_folders(root):
+    """本机所有 Steam 库目录（含 libraryfolders.vdf 里的其他磁盘）。"""
+    paths, seen = [], set()
+    def add(path):
+        if not isinstance(path, str) or not path.strip():
+            return
+        try:
+            full = os.path.normpath(path.strip())
+        except (OSError, ValueError):
+            return
+        key = os.path.normcase(full)
+        if key not in seen and os.path.isdir(full):
+            seen.add(key)
+            paths.append(full)
+    add(root)
+    try:
+        tree = _vdf(os.path.join(root, 'config', 'libraryfolders.vdf'), 4 * 1024**2)
+        folders = tree.get('libraryfolders') if isinstance(tree, dict) else None
+        if isinstance(folders, dict):
+            for value in folders.values():
+                add(value.get('path') if isinstance(value, dict) else value)
+    except (OSError, ValueError):
+        pass
+    return paths[:16]
+
+def _steam_manifests(root):
+    """已安装游戏：跨库目录读取 appmanifest_*.acf 的名称。"""
+    names, installed = {}, set()
+    for base in _steam_library_folders(root):
+        try:
+            with os.scandir(os.path.join(base, 'steamapps')) as it:
+                entries = [e for e in it if e.name.startswith('appmanifest_') and e.name.endswith('.acf')]
+        except OSError:
+            continue
+        for entry in entries[:600]:
+            try:
+                tree = _vdf(entry.path, 512 * 1024).get('appstate', {})
+            except (OSError, ValueError):
+                continue
+            if not isinstance(tree, dict):
+                continue
+            app, name = tree.get('appid'), tree.get('name')
+            if (isinstance(app, str) and re.fullmatch(r'[1-9]\d{0,9}', app)
+                    and int(app) <= 2**32 - 1 and isinstance(name, str) and name.strip()):
+                names[app] = name.strip()[:200]
+                installed.add(app)
+    return names, installed
+
+def _steam_collections(root, uid):
+    """只读解析 Steam 客户端云存储里的用户分类（user-collections.*）。"""
+    base = os.path.join(root, 'userdata', uid, 'config')
+    cloud = os.path.join(base, 'cloudstorage')
+    found, order = {}, []
+    skip = {'favorite', 'hidden', 'play-next', 'unplayed', 'uncategorized'}
+    def accept(obj, key=''):
+        if not isinstance(obj, dict):
+            return
+        cid = str(obj.get('id') or (key.split('.', 1)[1] if '.' in key else '') or '').strip()[:80]
+        name = plain(obj.get('name')).strip()[:40]
+        if not cid or cid in skip or not name:
+            return
+        if cid not in found:
+            order.append(cid)
+        added = []
+        removed = set()
+        for raw in (obj.get('added') if isinstance(obj.get('added'), list) else [])[:5000]:
+            s = str(raw)
+            if re.fullmatch(r'[1-9][0-9]{0,9}', s) and int(s) <= 2**32 - 1 and s not in added:
+                added.append(s)
+        for raw in (obj.get('removed') if isinstance(obj.get('removed'), list) else [])[:5000]:
+            s = str(raw)
+            if re.fullmatch(r'[1-9][0-9]{0,9}', s):
+                removed.add(s)
+        found[cid] = {'id': cid, 'name': name, 'ids': [x for x in added if x not in removed]}
+    try:
+        files = sorted(x for x in os.listdir(cloud)
+                       if re.fullmatch(r'cloud-storage-namespace-\d+\.json', x))
+    except OSError:
+        files = []
+    for fname in files[:16]:
+        path = os.path.join(cloud, fname)
+        try:
+            if os.path.getsize(path) > 16 * 1024**2:
+                continue
+            with open(path, encoding='utf-8') as handle:
+                data = json.load(handle)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, list):
+            continue
+        for entry in data:
+            if not (isinstance(entry, list) and len(entry) >= 2 and isinstance(entry[1], dict)):
+                continue
+            key = str(entry[0] or '')
+            if not key.startswith('user-collections.'):
+                continue
+            value = entry[1].get('value')
+            if isinstance(value, str):
+                try:
+                    value = json.loads(value)
+                except ValueError:
+                    continue
+            accept(value, key)
+    # localconfig 的 webstorage 里可能还有尚未同步到云缓存的分类。
+    try:
+        tree = _vdf(os.path.join(base, 'localconfig.vdf'), 24 * 1024**2)
+        web = tree.get('userlocalconfigstore', {}).get('webstorage', {})
+        raw = web.get('user-collections') if isinstance(web, dict) else None
+        if isinstance(raw, str):
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                for cid, obj in parsed.items():
+                    if isinstance(obj, dict):
+                        obj = dict(obj)
+                        obj.setdefault('id', cid)
+                    accept(obj, 'user-collections.' + str(cid))
+    except (OSError, ValueError):
+        pass
+    return [found[cid] for cid in order]
+
+def _steam_local_index(root, uid):
+    """无 Web API Key 时的本机兜底索引：已安装清单、appinfo、本地配置与 Steam 分类。"""
+    names, installed, played, owned = {}, set(), {}, set()
+    try:
+        names.update(_appinfo_names(os.path.join(root, 'appcache', 'appinfo.vdf')))
+    except (OSError, ValueError):
+        pass
+    manifest_names, manifest_installed = _steam_manifests(root)
+    names.update(manifest_names)
+    installed |= manifest_installed
+    owned |= set(manifest_names)
+    try:
+        tree = _vdf(os.path.join(root, 'userdata', uid, 'config', 'localconfig.vdf'), 24 * 1024**2)
+        apps = tree.get('userlocalconfigstore', {}).get('software', {}).get('valve', {}).get('steam', {}).get('apps', {})
+        if isinstance(apps, dict):
+            for app, row in apps.items():
+                if not re.fullmatch(r'[1-9][0-9]{0,9}', app) or not isinstance(row, dict):
+                    continue
+                minutes = _number(row.get('playtime'))
+                if minutes is not None:
+                    played[app] = minutes
+                if minutes is not None or row.get('lastplayed'):
+                    owned.add(app)
+    except (OSError, ValueError):
+        pass
+    for col in _steam_collections(root, uid):
+        owned.update(col.get('ids') or [])
+    return {'names': names, 'installed': installed, 'played': played, 'owned': owned}
 
 _TRAINER = 'https://flingtrainer.com/'
 _TRAINER_PAGE = re.compile(r'https://flingtrainer\.com/trainer/[a-z0-9][a-z0-9-]{0,180}/\Z',re.I)
@@ -940,6 +1136,9 @@ def activate(ctx):
     trusted_packages = {}
     snapshot = {}
     snapshot_lock = threading.Lock()
+    steam_key_lock = threading.Lock()
+    steam_lib_cache = {'stamp': None, 'at': 0.0, 'games': None}
+    steam_lib_names = {}
 
     def fetch_local(id_):
         # Registry and filesystem only; this branch never calls steam_json.
@@ -972,6 +1171,224 @@ def activate(ctx):
             genres = _APPINFO_CACHE.get('genres', {}) if names else {}
             return {key:genres[key] for key in map(appid, ids) if key in genres}
 
+    def _steam_context():
+        root = _steam_root()
+        if not root:
+            return None, {'status': 'steam_not_found'}
+        uid, source = _local_account(root, _reg_val(r'Software\Valve\Steam\ActiveProcess', 'ActiveUser'))
+        if not uid:
+            return None, {'status': 'local_account_unknown'}
+        steam64 = str(int(uid) + 76561197960265728)
+        return (root, uid, source), {'status': 'ok', 'uid': uid,
+                                     'steamid64': steam64, 'source': source}
+
+    def steam_key_read():
+        with steam_key_lock:
+            value = ctx.storage.get('steam_web_api_key')
+        key = value.strip() if isinstance(value, str) else ''
+        return key if re.fullmatch(r'[0-9A-Fa-f]{16,128}', key) else ''
+
+    def steam_key_state():
+        key = steam_key_read()
+        _, account = _steam_context()
+        result = {'status': 'ok', 'saved': bool(key),
+                  'mask': ((key[:4] + '…' + key[-4:]) if len(key) > 12 else '已保存') if key else ''}
+        result.update({k: account[k] for k in ('steamid64', 'source') if k in account})
+        result['account'] = 'ok' if account.get('status') == 'ok' else account.get('status')
+        return result
+
+    def _steam_cache_clear():
+        with steam_key_lock:
+            steam_lib_cache.update(stamp=None, at=0.0, games=None)
+        with mutex:
+            for key_ in [k for k in cache if k and k[0] == 'steam_library']:
+                cache.pop(key_, None)
+            # 已完成的旧任务也会按关键词被 begin 复用，换 Key 后必须一起丢弃。
+            for ticket_, (_, job_key, _) in list(jobs.items()):
+                if job_key and job_key[0] == 'steam_library':
+                    jobs.pop(ticket_, None)
+
+    def steam_key_write(key):
+        with steam_key_lock:
+            previous = ctx.storage.get('steam_web_api_key')
+            had = previous is not None
+            if key:
+                ctx.storage['steam_web_api_key'] = key
+            else:
+                ctx.storage.pop('steam_web_api_key', None)
+            try:
+                ctx.save_storage()
+            except Exception:
+                if had:
+                    ctx.storage['steam_web_api_key'] = previous
+                else:
+                    ctx.storage.pop('steam_web_api_key', None)
+                raise
+        _steam_cache_clear()
+
+    def steam_key_save(value):
+        if not isinstance(value, str):
+            raise ValueError('Steam Web API Key 无效。')
+        key = value.strip()
+        if not re.fullmatch(r'[0-9A-Fa-f]{16,128}', key):
+            raise ValueError('Steam Web API Key 应为 32 位十六进制字符。')
+        steam_key_write(key)
+        return steam_key_state()
+
+    def steam_key_clear():
+        if steam_key_read():
+            steam_key_write('')
+        return steam_key_state()
+
+    def steam_collections():
+        context, info = _steam_context()
+        if not context:
+            return {'status': info.get('status', 'steam_not_found'), 'items': []}
+        root, uid, _ = context
+        try:
+            items = _steam_collections(root, uid)
+        except Exception:
+            return {'status': 'error', 'items': []}
+        return {'status': 'ok', 'items': items}
+
+    def steam_library_search(term):
+        if not isinstance(term, str):
+            raise ValueError('请输入 1–100 个搜索字符。')
+        query = ' '.join(term.split())
+        if not 1 <= len(query) <= 100:
+            raise ValueError('请输入 1–100 个搜索字符。')
+        context, info = _steam_context()
+        if not context:
+            return {'status': info.get('status', 'steam_not_found'), 'items': [], 'source': 'none',
+                    'message': '未识别到本机 Steam 账号，请登录 Steam 客户端后重试。'}
+        root, uid, account_source = context
+        steam64 = info['steamid64']
+        key = steam_key_read()
+        local = _steam_local_index(root, uid)
+        with steam_key_lock:
+            learned = dict(steam_lib_names)
+        if learned:
+            local['names'] = {**learned, **local['names']}
+        api_games, api_status, source, message = None, 'no_key', 'local', ''
+        if key:
+            now = time.monotonic()
+            stamp = (key, steam64)
+            with steam_key_lock:
+                if steam_lib_cache.get('stamp') == stamp and steam_lib_cache.get('games') is not None \
+                        and now - steam_lib_cache.get('at', 0.0) < 600:
+                    api_games = steam_lib_cache.get('games')
+            if api_games is None:
+                try:
+                    raw = steam_json('https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/',
+                                     {'key': key, 'steamid': steam64, 'include_appinfo': 1,
+                                      'include_played_free_games': 1, 'l': 'schinese'}, timeout=12)
+                    response = raw.get('response') if isinstance(raw, dict) else None
+                    games = response.get('games') if isinstance(response, dict) else None
+                    if not isinstance(games, list):
+                        raise ValueError('bad library response')
+                    api_games = []
+                    for row in games[:5000]:
+                        if not isinstance(row, dict):
+                            continue
+                        try:
+                            gid = appid(row.get('appid'))
+                        except ValueError:
+                            continue
+                        try:
+                            minutes = max(0, int(row.get('playtime_forever') or 0))
+                        except (TypeError, ValueError):
+                            minutes = 0
+                        api_games.append({'id': gid, 'name': plain(row.get('name'))[:200], 'minutes': minutes})
+                    with steam_key_lock:
+                        steam_lib_cache.update(stamp=stamp, at=now, games=api_games)
+                        for item in api_games:
+                            if item['name']:
+                                steam_lib_names[item['id']] = item['name']
+                except HTTPError as exc:
+                    api_status = 'invalid_key' if exc.code in (401, 403) else 'error'
+                    message = ('Steam API Key 无效或没有权限，已改用本机索引。'
+                               if exc.code in (401, 403) else 'Steam Web API 暂时不可用，已改用本机索引。')
+                except Exception:
+                    api_status = 'error'
+                    message = 'Steam Web API 暂时不可用，已改用本机索引。'
+            if api_games is not None:
+                source, api_status = 'api', 'ok'
+        rows, total = [], 0
+        if source == 'api':
+            total = len(api_games)
+            for game in api_games:
+                gid = game['id']
+                rows.append({'id': gid, 'name': game['name'] or local['names'].get(gid) or ('AppID ' + gid),
+                             'installed': gid in local['installed'],
+                             'minutes': max(game['minutes'], int(local['played'].get(gid, 0) or 0)),
+                             'owned': True})
+        else:
+            total = len(local['owned'])
+            for gid in local['owned']:
+                name = local['names'].get(gid, '')
+                if not name:
+                    continue
+                rows.append({'id': gid, 'name': name, 'installed': gid in local['installed'],
+                             'minutes': int(local['played'].get(gid, 0) or 0), 'owned': True})
+        q = query.casefold()
+        numeric = query if re.fullmatch(r'[1-9][0-9]{0,9}', query) else ''
+        # 本机索引里未安装/未玩过的游戏只有 AppID 没有名字：用 Steam 商店搜索
+        # 把输入的名称解析成 AppID，再和本机已拥有的编号求交集补全名称。
+        if source != 'api' and not numeric:
+            try:
+                raw = steam_json('https://store.steampowered.com/api/storesearch/',
+                                 {'term': query, 'l': 'schinese', 'cc': 'CN'}, timeout=6)
+                items = raw.get('items') if isinstance(raw, dict) else None
+                seen_rows = {row['id'] for row in rows}
+                for entry in (items or [])[:40]:
+                    if not isinstance(entry, dict) or entry.get('type', 'app') != 'app':
+                        continue
+                    try:
+                        gid = appid(entry.get('id'))
+                    except ValueError:
+                        continue
+                    name = plain(entry.get('name'))[:200]
+                    if not name:
+                        continue
+                    with steam_key_lock:
+                        steam_lib_names[gid] = name
+                    if gid in local['owned'] and gid not in seen_rows:
+                        seen_rows.add(gid)
+                        rows.append({'id': gid, 'name': name, 'installed': gid in local['installed'],
+                                     'minutes': int(local['played'].get(gid, 0) or 0), 'owned': True})
+            except Exception:
+                pass
+        matches = []
+        for row in rows:
+            hay = row['name'].casefold()
+            if numeric:
+                if row['id'] == numeric or numeric in row['id'] or q in hay:
+                    matches.append(row)
+            elif q in hay or q in row['id']:
+                matches.append(row)
+        if source != 'api' and numeric and numeric in local['owned'] \
+                and not any(row['id'] == numeric for row in matches):
+            name = local['names'].get(numeric, '')
+            matches.append({'id': numeric, 'name': name or ('AppID ' + numeric),
+                            'installed': numeric in local['installed'],
+                            'minutes': int(local['played'].get(numeric, 0) or 0), 'owned': True})
+        def rank(row):
+            gid, hay = row['id'], row['name'].casefold()
+            if numeric and gid == numeric:
+                return (0, gid)
+            if hay == q:
+                return (1, gid)
+            if hay.startswith(q):
+                return (2, gid)
+            if q in hay:
+                return (3, gid)
+            return (4, gid)
+        matches.sort(key=rank)
+        return {'status': 'ok', 'source': source, 'api': api_status, 'total': total,
+                'matched': len(matches), 'items': matches[:80], 'truncated': len(matches) > 80,
+                'account': {'steamid64': steam64, 'source': account_source, 'uid': uid},
+                'message': message}
+
     def library_stats():
         root = _steam_root()
         if not root:
@@ -992,9 +1409,11 @@ def activate(ctx):
 
     def begin(kind, value):
         nonlocal sequence
-        if kind not in ('store', 'platforms', 'playtime', 'summary', 'catalog','trainer','trainer_name'):
+        cacheable = ('store', 'platforms', 'catalog', 'trainer', 'trainer_name', 'tags', 'steam_library')
+        if kind not in ('store', 'platforms', 'playtime', 'summary', 'catalog', 'trainer', 'trainer_name',
+                        'tags', 'steam_library'):
             raise ValueError('未知查询')
-        if kind in ('catalog','trainer'):
+        if kind in ('catalog', 'trainer', 'steam_library'):
             if not isinstance(value,str) or not 1 <= len(value.strip()) <= 100:
                 raise ValueError('请输入 1–100 个搜索字符。')
             id_=' '.join(value.split())
@@ -1006,8 +1425,8 @@ def activate(ctx):
                 if now - jobs[j][0] > (90 if jobs[j][1][0]=='trainer_download' else 30):
                     jobs.pop(j)[2].cancel()
             # Time requests always recheck Windows account and file timestamp.
-            cache_key = (kind,id_,sequence if kind not in ('store','platforms','catalog','trainer','trainer_name') else 0)
-            if kind in ('store','platforms','catalog','trainer','trainer_name'):
+            cache_key = (kind,id_,sequence if kind not in cacheable else 0)
+            if kind in cacheable:
                 old = cache.get(cache_key)
                 if old and old[0] > now:
                     return {'state': 'ready', 'data': old[1]}
@@ -1021,7 +1440,9 @@ def activate(ctx):
                 if done is not None:
                     jobs.pop(done)
             sequence += 1
-            fn = {'store':fetch_store,'platforms':fetch_platforms,'catalog':fetch_catalog,'trainer':fetch_trainers,'trainer_name':fetch_trainer_name}.get(kind,fetch_local)
+            fn = {'store':fetch_store,'platforms':fetch_platforms,'catalog':fetch_catalog,
+                  'trainer':fetch_trainers,'trainer_name':fetch_trainer_name,'tags':fetch_tags,
+                  'steam_library':steam_library_search}.get(kind,fetch_local)
             args = (id_,)
             jobs[sequence] = now, cache_key, pool.submit(fn, *args)
             return {'state': 'pending', 'ticket': sequence}
@@ -1059,10 +1480,19 @@ def activate(ctx):
                         if len(trusted_packages)>=64:
                             trusted_packages.pop(next(iter(trusted_packages)))
                         trusted_packages[pack['url']]=(row['url'],pack['name'])
-            if k[0] in ('store','platforms','catalog','trainer','trainer_name') and data.get('status') in ('ok', 'missing'):
+            if k[0] in ('store','platforms','catalog','trainer','trainer_name','tags','steam_library') \
+                    and data.get('status') in ('ok', 'missing'):
                 if len(cache) >= 256:
                     cache.pop(next(iter(cache)))
-                cache[k] = time.monotonic() + (900 if k[0] in ('store','platforms') else 120), data
+                if k[0] in ('store', 'platforms'):
+                    ttl = 900
+                elif k[0] == 'tags':
+                    ttl = 21600 if data.get('status') == 'ok' else 120
+                elif k[0] == 'steam_library':
+                    ttl = 60
+                else:
+                    ttl = 120
+                cache[k] = time.monotonic() + ttl, data
             return {'state': 'ready', 'data': data}
 
     def trainer_open(mode, value):
@@ -2787,6 +3217,7 @@ def activate(ctx):
         return dict(save_prefs(), note='存档设置已保存。')
 
     for fn in (begin, poll, external, external_search, trainer_open, trainer_download, trainer_save, trainer_open_local, preferences_load, preferences_save, ui_state_load, ui_state_save, lua_load, lua_inspect, lua_pick, lua_save, lua_remove, lua_recipe, lua_steam_state, lua_import, lua_import_saved, lua_copies, lua_reveal, steam_restart, o_scan, o_text, o_export, hub_key_state, hub_key_save, hub_key_clear, hub_search, hub_usage, hub_lua, hub_image, trainer_check, hub_lookup, steam_name,
+               steam_key_state, steam_key_save, steam_key_clear, steam_collections,
                library_stats, library_genres, save_prefs, save_state, save_list, save_cover, save_backup, save_backups, save_restore, save_delete, save_open, save_show, save_reveal_root, save_settings):
         ctx.expose(fn)
     return lambda: pool.shutdown(wait=False, cancel_futures=True)
