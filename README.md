@@ -1,68 +1,63 @@
-# 我的游戏+ V1.2
+# 我的游戏+ 主题 V1.2
 
 简体中文 | [English](README.en.md)
 
-整理游戏库、记进度、备份存档，顺便看看最近把时间花在哪款游戏上了。
+把 SteamUnlock 的界面直接替换成「我的游戏+」的 Reina 界面：左侧是
+主页 / 游戏仓库 / 额外搜索 / 修改器 / 存档 / 导入 / 收藏夹 / 统计 / 设置，
+底部「软件」按钮里保留原软件的全部功能（应用库、游戏、切换账号、D加密共享、
+激活、插件、软件设置、重启 Steam），已安装插件的页面（例如风灵月影）也会出现在
+「软件 → 插件页面」里。
 
-[普通版完整包](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.2/GameLibraryPlus-V1.2.zip) · [一体化主题完整包](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.2/GameLibraryPlus-V1.2-Theme.zip) · [V1.2 增量更新包](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.2/GameLibraryPlus-V1.2-Update.zip) · [发布说明](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.2) · [历史版本](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.0)
+**仓库根目录（GitHub Source code / 插件中心读取的源码包）就是一体化主题版。** 在 SteamUnlock 插件中心直接安装或更新，得到的就是主题版。普通版不含 Reina 主题替换，需要下载普通版完整包。
+
+[普通版完整包](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.2/GameLibraryPlus-V1.2.zip) · [主题版完整包](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.2/GameLibraryPlus-V1.2-Theme.zip) · [V1.2 增量更新包](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.2/GameLibraryPlus-V1.2-Update.zip) · [发布说明](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.2)
 
 ## V1.2 更新了什么
 
-- **国际化**：插件清单补齐英文名称、英文描述和作者字段（`name_en` / `description_en` / `author`）。英文界面下插件卡片、权限确认和详情显示 **My Games+** / **My Games+ Theme**；仓库提供英文说明 `README.en.md`，发布说明同步提供中英文。
-- **标准化**：仓库根目录只保留标准插件包需要的文件（`plugin.json`、`main.js`、`backend.py`、`icon.ico` 和说明文档），可直接被插件中心按源码包审核安装，不再携带更新脚本等可执行文件。主题版源码和增量更新工具改为随 Releases 完整包 / 更新包分发。
+- **国际化**：插件清单带英文名称、英文描述和作者字段（`name_en` / `description_en` / `author`），英文界面下插件卡片、权限确认和详情显示 **My Games+ Theme**；提供英文说明 `README.en.md`，发布说明同步提供中英文。
+- **标准化**：仓库根目录只保留标准插件包需要的文件（`plugin.json`、`main.js`、`backend.py`、`icon.ico` 和说明文档），可直接被插件中心按源码包审核安装，不再携带更新脚本等可执行文件。普通版完整包和增量更新工具随 Releases 资产分发。
 - **平台标签**（V1.1 起）：游戏卡片底部多了一行平台标签。Windows、macOS 和 SteamDeck 按支持情况显示。这里的 SteamDeck 指有 Linux 版本，不代表通过了 Valve 的兼容性验证。平台信息先从本机读取；缺少记录时，只查询屏幕附近的游戏，查不到就显示「平台未知」。
 
 ## 安装与更新
 
-第一次安装：在 SteamUnlock 的「插件 → 安装插件包」中选择完整包（普通版或一体化主题版均可），启用后按提示确认 `read / write / python` 权限。
+**新装（主题版）**：在 SteamUnlock 的「插件中心」安装或更新「我的游戏+ 主题」（读取本仓库 Source code，即一体化主题版）；或下载 `GameLibraryPlus-V1.2-Theme.zip`，在「插件 → 安装插件包」中选择。启用后按提示确认 `read / write / python` 权限，界面会自动切换为 Reina 主题并进入「我的游戏+」主页。
 
-从旧版更新：普通版 3.14.1、一体化版 4.0.1、装过平台标签补丁的一体化版，以及 V1.1（普通版 / 主题版 / 插件中心版），都可以用同一个增量包。装过补丁或 V1.1 的只会刷新 `plugin.json`，原来的主题会保留。
+**从旧版更新**：普通版 3.14.1、主题版 4.0.1、装过平台标签补丁的一体化版，以及 V1.1（普通版 / 主题版 / 插件中心版），都可以用 `GameLibraryPlus-V1.2-Update.zip`。装过补丁或 V1.1 的只会刷新 `plugin.json`，原来的主题会保留。
 
 1. 先保存正在编辑的内容，再把 ZIP 完整解压。增量包不是单独的安装包。
 2. 双击 `更新.cmd`。需要 Windows 和 Python 3.9 或以上版本，不需要 Git。
-3. 在「插件」页重新加载「我的游戏+」或「我的游戏+ 主题」，确认显示 **v1.2**。
+3. 在「插件」页重新加载「我的游戏+ 主题」，确认显示 **v1.2**。
 
 想退回更新前的版本，双击同一目录里的 `回退.cmd`。如果你改过源码，更新程序会停下来，不覆盖你的修改。
 
-仓库根目录是普通版源码；一体化主题版完整源码随 `GameLibraryPlus-V1.2-Theme.zip` 发布，增量更新工具随 `GameLibraryPlus-V1.2-Update.zip` 发布。一体化版保留原有侧栏和主题。
+首次加载会申请 `read / write / python`：
 
-## V1.0 的导入改动
+- `read`：读取游戏库、封面、启动游戏等；
+- `write`：设置主题为浅色、通过主程序启动游戏 / 导入 Lua；
+- `python`：运行插件自带的 Python 后端（游戏仓库、存档、修改器、HubcapDB 等）。
 
-以前文件名写错了，清单就可能存到另一款游戏下面。现在按清单里的主游戏 AppID 识别，文件名不再决定归属。旧副本如果命名有误，也会按内容重新命名，正文保持原样。
+**它只通过 SteamUnlock 的插件接口工作，不修改软件源码、不替换主程序。** 停用或卸载插件后，原界面和原主题立即恢复。
 
-同一款游戏再次导入时，插件会比较清单内容。比如上次只保存了本体，这次又多了 DLC，两份清单就不会被当成同一份。
+## 功能
 
-搜索结果和游戏详情里都有两个容易混淆的选项：
+- 全局 Reina 侧栏与「软件」菜单，原软件功能全部保留；
+- 游戏仓库、额外搜索（Steam 商店 + HubcapDB）、修改器、存档备份、导入、收藏夹、游玩统计；
+- 游戏卡片底部显示 Windows、macOS、SteamDeck 平台标签（SteamDeck 指 Linux 版本，不代表通过 Valve 兼容性验证）；
+- 独立「导入」页：拖入清单即导入，插件直接写出 `<AppID>.o`，重启 Steam 生效；
+- 游戏详情里的「分类与进度」、自定义标签、收藏夹与本地存档备份。
 
-- **下载到插件**：只留一份本地副本。下次直接用「导入」页里存好的那份，不用再下载，也不会多占一次 HubcapDB 的下载额度。
-- **下载并导入**：下载后直接导入。导入成功后，需要重启 Steam 才能看到变化。
+## 数据
 
-注意，**把文件拖进「导入」页，松手就会开始导入**，不会再弹一次确认框。只想查看内容的话，点页面里已有的清单就行。
+所有数据继续保存在 `%APPDATA%\SteamUnlock\plugins-data\game-library-plus-reina.json`，
+存档备份在 `plugins-data\reina-save-backups\`。分类、进度、入库日期等界面状态
+也写入同一份 JSON（`ui_state`），重启后不丢。
 
-## 找游戏，记进度
+HubcapDB API Key 在侧栏「设置」里维护；软件主题 / 背景 / 云存档 / 语言在
+「软件 → 软件设置」里维护。
 
-「游戏仓库」可以搜游戏名、AppID，也可以直接粘贴 Steam 商店链接。点开游戏卡片，在「分类与进度」里就能加标签、记下入库和通关日期，或者把游戏标成「想玩」「在玩」「已通关」「搁置」。
+## 来源与发布
 
-比如给几款游戏加上「双人」标签，下次和朋友一起玩，筛一下就能找到。常玩的几款可以直接放进「收藏夹」。
-
-- **主页**可以直接启动游戏，右侧只显示这次打开插件后的启动记录。拿不定主意时可以点「随机游戏」。
-- **额外搜索**同时查 Steam 商店和 HubcapDB，适合找还没收进仓库的游戏。需要用到 HubcapDB 时，在「设置」里填自己的 API Key。
-- **修改器**默认只列已安装的游戏。点图标立即查询，鼠标停留 5 秒也会查。下载时由你选保存位置，插件不自动解压、运行或覆盖已有文件。
-
-## 存档备份和恢复
-
-在「存档」里找到游戏，或者直接打开游戏详情里的「本地存档」。同一台电脑上有多个 Steam 账号时，游戏只显示一张卡片，**备份和恢复前先看清账号**。
-
-每份备份都是独立的 ZIP。恢复前，插件会先把现有文件另存为一份带 `_pre` 标记的备份。这一步失败就停止恢复。恢复时只覆盖同名文件，其他文件保留。删除的备份会移到 `.trash`。
-
-这里只能看到 Steam `userdata` 里的本地文件。如果游戏把存档放在「文档」、`AppData` 或只保存在云端，这里就找不到。
-
-## 游玩统计
-
-单款游戏的记录在详情页的「游玩统计」里。整个游戏库的数据则在「统计」页，可以按周、月、年看，也可以选全部记录或自定义日期。
-
-页面顶部是这段时间的总时长、玩过的游戏数、通关数、新增游戏数、活跃天数和活跃日均时长。往下是时长排行、游玩趋势、24 小时分布和星期分布。点排行榜里的游戏就能回到详情页。
-
-「活跃日均」只算玩过游戏的日子。比如一周只玩了两天，一天 1 小时，另一天 2 小时，活跃日均就是 1 小时 30 分钟。
-
-统计取自这台电脑的 Steam 日志。退出游戏后才会计入时长，跨天就分两天算。同一款游戏同时跑了几个进程，重叠的时间也只算一次。换过电脑、切过账号，或者旧日志已被清理，数字就可能和 Steam 累计时长对不上。**「—」表示没读到记录，不是 0 分钟。**
+页面功能与视觉来自 [wu138di/SteamUnclock-plugin](https://github.com/wu138di/SteamUnclock-plugin)
+（v1.2，作者 wu138di），主题插件版补充了全局 Reina 侧栏、软件菜单、
+ui_state 持久化、宿主 RC4 模块名兼容与平台标签。完整发布包与更新工具见
+[Releases](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.2)。

@@ -1,11 +1,11 @@
 {
   "id": "game-library-plus-reina",
-  "name": "我的游戏+",
-  "name_en": "My Games+",
+  "name": "我的游戏+ 主题",
+  "name_en": "My Games+ Theme",
   "version": "1.2",
-  "author": "wu138di",
-  "description": "管理游戏库、分类、收藏和存档，查看游玩统计及 Windows、macOS、SteamDeck 平台标签。",
-  "description_en": "Organize your game library with tags, favorites, and save backups. Track playtime stats and see Windows, macOS, and SteamDeck platform badges on each game card.",
+  "author": "wu138di / Reina theme",
+  "description": "一体化主题。管理游戏库、分类、收藏和存档，查看游玩统计及 Windows、macOS、SteamDeck 平台标签。",
+  "description_en": "All-in-one Reina theme for SteamUnlock with the full My Games+ library: tags, favorites, save backups, playtime stats, and Windows, macOS, and SteamDeck platform badges.",
   "main": "main.js",
   "python": "backend.py",
   "permissions": [

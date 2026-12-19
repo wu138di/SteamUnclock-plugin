@@ -19,6 +19,10 @@ from urllib.parse import urlencode, parse_qs, urlsplit, urljoin, unquote
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+# 窗口版主程序没有控制台；不隐藏子进程窗口时，tasklist 会闪出一个黑色控制台
+# （最明显的就是切到「导入」页刷新 Steam 运行状态时）。
+_NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
@@ -1163,6 +1167,35 @@ def activate(ctx):
         ctx.save_storage()
         return {'ok': True}
 
+    # 分类/进度/首次入库日期等界面状态：宿主 private mode 会清空 localStorage，
+    # 主题插件版把它们存进同一个 plugins-data JSON，重启后仍在。
+    def ui_state_load():
+        state = ctx.storage.get('ui_state')
+        return {'state': state if isinstance(state, dict) else {}}
+
+    def ui_state_save(key, value=None):
+        if not isinstance(key, str) or not key.strip() or len(key) > 80:
+            raise ValueError('无效的状态键')
+        state = ctx.storage.get('ui_state')
+        state = dict(state) if isinstance(state, dict) else {}
+        if value is None:
+            state.pop(key, None)
+        else:
+            state[key] = value
+        if len(state) > 200:
+            raise ValueError('状态数量超出上限')
+        previous = ctx.storage.get('ui_state')
+        ctx.storage['ui_state'] = state
+        try:
+            ctx.save_storage()
+        except Exception:
+            if previous is None:
+                ctx.storage.pop('ui_state', None)
+            else:
+                ctx.storage['ui_state'] = previous
+            raise
+        return {'ok': True}
+
     max_lua = 1024*1024
     max_lua_encoded = 4*((max_lua+2)//3)
     max_collection = 6*1024*1024  # Across all games, encoded size.
@@ -1408,7 +1441,8 @@ def activate(ctx):
             return False
         try:
             out = subprocess.run(['tasklist','/FI','IMAGENAME eq steam.exe'],
-                                 capture_output=True, timeout=6).stdout or b''
+                                 capture_output=True, timeout=6,
+                                 creationflags=_NO_WINDOW).stdout or b''
             return b'steam.exe' in out.lower()
         except (OSError, subprocess.SubprocessError):
             return False
@@ -1624,7 +1658,7 @@ def activate(ctx):
             if not os.path.isfile(exe):
                 return {'status': 'error', 'message': '找不到 steam.exe，无法重启。'}
             try:
-                subprocess.Popen([exe, '-shutdown'])
+                subprocess.Popen([exe, '-shutdown'], creationflags=_NO_WINDOW)
             except OSError as err:
                 return {'status': 'error',
                         'message': '重启失败：%s（%s）' % (err, str(exc)[:80])}
@@ -1635,7 +1669,7 @@ def activate(ctx):
                         break
                 time.sleep(1.5)
                 try:
-                    subprocess.Popen([exe, '-silent'])
+                    subprocess.Popen([exe, '-silent'], creationflags=_NO_WINDOW)
                 except OSError:
                     pass
             threading.Thread(target=relaunch, daemon=True).start()
@@ -1705,7 +1739,8 @@ def activate(ctx):
         # 先问宿主自己的模块要常量；拿不到再在宿主进程里找能解开样本的那一把。
         _o_diag['tried'] = 0
         first = []
-        for name in ('steamunlock.applist', 'steamunlock.installer',
+        for name in ('app.applist', 'app.installer', 'app.lua_import', 'app.applist_cache',
+                     'steamunlock.applist', 'steamunlock.installer',
                      'steamunlock.lua_import', 'steamunlock.applist_cache'):
             module = sys.modules.get(name)
             if module is None:
@@ -1737,7 +1772,8 @@ def activate(ctx):
 
     def _o_trusted_key():
         # 宿主自己的常量最可信：不靠样本猜，stplug-in 还是空的时候也能直接写 .o。
-        for name in ('steamunlock.applist', 'steamunlock.installer',
+        for name in ('app.applist', 'app.installer', 'app.lua_import', 'app.applist_cache',
+                     'steamunlock.applist', 'steamunlock.installer',
                      'steamunlock.lua_import', 'steamunlock.applist_cache'):
             module = sys.modules.get(name)
             if module is None:
@@ -2681,7 +2717,8 @@ def activate(ctx):
     def save_show(name=''):
         if str(name).strip():
             target, _, _ = backup_path(name)
-            subprocess.Popen(['explorer', '/select,' + os.path.normpath(target)])
+            subprocess.Popen(['explorer', '/select,' + os.path.normpath(target)],
+                             creationflags=_NO_WINDOW)
         else:
             target = checked_backup_dir(create=True)
             os.startfile(target)
@@ -2707,7 +2744,8 @@ def activate(ctx):
             if os.path.isdir(target):
                 os.startfile(target)
             else:
-                subprocess.Popen(['explorer', '/select,' + os.path.normpath(target)])
+                subprocess.Popen(['explorer', '/select,' + os.path.normpath(target)],
+                                 creationflags=_NO_WINDOW)
         except (OSError, AttributeError) as error:
             raise ValueError('无法打开资源管理器：%s' % error)
         return {'status': 'ok', 'path': target}
@@ -2748,7 +2786,7 @@ def activate(ctx):
             raise
         return dict(save_prefs(), note='存档设置已保存。')
 
-    for fn in (begin, poll, external, external_search, trainer_open, trainer_download, trainer_save, trainer_open_local, preferences_load, preferences_save, lua_load, lua_inspect, lua_pick, lua_save, lua_remove, lua_recipe, lua_steam_state, lua_import, lua_import_saved, lua_copies, lua_reveal, steam_restart, o_scan, o_text, o_export, hub_key_state, hub_key_save, hub_key_clear, hub_search, hub_usage, hub_lua, hub_image, trainer_check, hub_lookup, steam_name,
+    for fn in (begin, poll, external, external_search, trainer_open, trainer_download, trainer_save, trainer_open_local, preferences_load, preferences_save, ui_state_load, ui_state_save, lua_load, lua_inspect, lua_pick, lua_save, lua_remove, lua_recipe, lua_steam_state, lua_import, lua_import_saved, lua_copies, lua_reveal, steam_restart, o_scan, o_text, o_export, hub_key_state, hub_key_save, hub_key_clear, hub_search, hub_usage, hub_lua, hub_image, trainer_check, hub_lookup, steam_name,
                library_stats, library_genres, save_prefs, save_state, save_list, save_cover, save_backup, save_backups, save_restore, save_delete, save_open, save_show, save_reveal_root, save_settings):
         ctx.expose(fn)
     return lambda: pool.shutdown(wait=False, cancel_futures=True)

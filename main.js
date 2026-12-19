@@ -1,4 +1,491 @@
-const RM_ID='game-library-plus-reina', RM_PATH='/plugins/'+RM_ID+'/home';
+/*
+ * 「我的游戏+」主题插件（SteamUnlock）
+ * 上游：https://github.com/wu138di/SteamUnclock-plugin (v3.14.1)
+ * 由上游 main.js 合并 Reina 侧栏 / 软件菜单 / 主题样式构建；不改主程序源码。
+ */
+const REINA_THEME_CSS = "/*\n * ============================================================================\n * SteamUnlock · 「我的游戏+」/ Reina 主题\n * ----------------------------------------------------------------------------\n * 取自「我的游戏+」插件（game-library-plus-reina）的视觉语言：\n *   页面底色 #f5f8fb · 白色卡片 #fff · 边框 #dfe7ef · 主色 #1670c8 / #166dc4\n *   正文 #18283c · 次级文字 #64778a · 16–19px 大圆角 · 柔和蓝调阴影\n *\n * 引入方式（index.html，放在所有页面样式之后）：\n *   <link rel=\"stylesheet\" href=\"css/theme-reina.css\" />\n *\n * 约定：\n *   1. 本文件所有规则都限定在 :root[data-theme='light'] 下，不修改 tokens.css，\n *      不会影响 data-theme=\"light\" / \"dark\" 的现有观感。\n *   2. Reina 是浅色主题（color-scheme: light）；深色主题仍是独立的 \"dark\"。\n *   3. 不覆盖 .content / .page / .page-body / .page-header 的尺寸与布局，\n *      因此「我的游戏+」路由（/game-plus）在 game-plus.js 中注入的\n *      满宽 / 满高 / 隐藏页头规则保持原样生效。\n *   4. 仅当原始样式里存在硬编码色值、阴影、圆角，或在 light/dark 下有专属\n *      选择器（.theme-toggle、.navview::before、.app-store-img-*、\n *      .activate-submit、.page-hero::after 等）时，才做显式覆盖。\n * ============================================================================\n */\n\n/* ==========================================================================\n * 1. 设计令牌（:root[data-theme='light']）\n * ========================================================================== */\n:root[data-theme='light'] {\n  color-scheme: light;\n\n  /* Reina 私有色板，供本文件后续覆盖规则复用 */\n  --reina-bg: #f5f8fb;\n  --reina-surface: #ffffff;\n  --reina-line: #dfe7ef;\n  --reina-line-strong: #cfdbe8;\n  --reina-blue: #1670c8;\n  --reina-blue-strong: #166dc4;\n  --reina-blue-deep: #125eb4;\n  --reina-blue-soft: #e8f1fc;\n  --reina-ink: #18283c;\n  --reina-muted: #64778a;\n  --reina-faint: #8596a8;\n\n  /* -- Shape：插件的大圆角语言 -------------------------------------- */\n  --radius-sm: 10px;   /* 按钮、输入框、导航项、分段控件、小标签 */\n  --radius-md: 14px;   /* 通用卡片、悬浮面板、下拉 */\n  --radius-lg: 18px;   /* 主卡片、英雄区、设置分组、弹窗 */\n  --radius-pill: 999px;\n\n  /* -- Accent --------------------------------------------------------- */\n  --accent: #1670c8;\n  --accent-hover: #125fb4;\n  --accent-pressed: #0e55a3;\n  --on-accent: #ffffff;\n  --accent-subtle-bg: rgba(22, 112, 200, 0.08);\n  --accent-subtle-hover: rgba(22, 112, 200, 0.14);\n\n  /* -- Surfaces -------------------------------------------------------- */\n  /* 注意：--bg-base 必须与 Python 侧 window.py 的窗口底色 #F5F8FB 完全一致，\n   * 否则启动首帧会闪一下。 */\n  --bg-base: #f5f8fb;\n  --mica-tint-a: rgba(22, 112, 200, 0.05);\n  --mica-tint-b: rgba(120, 168, 220, 0.07);\n  --bg-layer: #ffffff;\n  --card-bg: #ffffff;\n  --card-bg-hover: #ffffff;\n  --card-stroke: #dfe7ef;\n  --card-stroke-strong: #cfdbe8;\n  --card-sheen: none;\n  --card-highlight: #ffffff;\n  --card-shadow: 0 1px 2px rgba(40, 68, 103, 0.05),\n    0 8px 22px -14px rgba(34, 78, 132, 0.18);\n  --card-shadow-hover: 0 4px 12px rgba(40, 68, 103, 0.08),\n    0 18px 38px -18px rgba(34, 78, 132, 0.26);\n  --flyout-bg: #ffffff;\n  --flyout-shadow: 0 18px 44px -18px rgba(24, 40, 60, 0.24),\n    0 4px 12px rgba(24, 40, 60, 0.08);\n  --overlay-backdrop: rgba(24, 40, 60, 0.34);\n\n  /* -- Title bar ------------------------------------------------------- */\n  --titlebar-sheen-a: rgba(255, 255, 255, 0.94);\n  --titlebar-sheen-b: rgba(248, 251, 254, 0.86);\n  --titlebar-highlight: rgba(255, 255, 255, 0.92);\n  --titlebar-hairline: #dfe7ef;\n  --titlebar-shadow: 0 10px 24px -22px rgba(24, 40, 60, 0.42);\n\n  /* -- Text ------------------------------------------------------------ */\n  --text-primary: #18283c;\n  --text-secondary: #64778a;\n  --text-tertiary: #8596a8;\n  --text-disabled: #a9b7c5;\n\n  /* -- Controls -------------------------------------------------------- */\n  --control-fill: #ffffff;\n  --control-fill-hover: #f2f7fd;\n  --control-fill-pressed: #e9f2fb;\n  --control-stroke: #d5e1ee;\n  --control-stroke-strong: #c4d4e4;\n  --subtle-hover: #eef4fb;\n  --subtle-pressed: #e3eef9;\n\n  /* -- Card secondary tools（锁定 / 仅DLC） --------------------------- */\n  --card-tool-divider: rgba(22, 112, 200, 0.16);\n  --card-tool-fill: rgba(22, 112, 200, 0.08);\n  --card-tool-stroke: rgba(22, 112, 200, 0.18);\n  --card-tool-stroke-hover: rgba(22, 112, 200, 0.32);\n  --card-tool-icon: color-mix(in srgb, var(--accent) 78%, var(--text-primary));\n  --card-tool-hover-fill: rgba(22, 112, 200, 0.16);\n  --card-tool-hover-icon: var(--accent);\n\n  --focus-outer: #1670c8;\n  --focus-inner: #ffffff;\n\n  /* -- Status（向插件的绿 / 琥珀 / 砖红靠拢） ------------------------ */\n  --info: #1670c8;\n  --success: #117a52;\n  --warning: #9a6412;\n  --critical: #b83a2e;\n  --info-bg: rgba(22, 112, 200, 0.08);\n  --success-bg: rgba(17, 122, 82, 0.09);\n  --warning-bg: rgba(154, 100, 18, 0.1);\n  --critical-bg: rgba(184, 58, 46, 0.09);\n\n  /* -- Title bar controls --------------------------------------------- */\n  --caption-hover: rgba(22, 112, 200, 0.08);\n  --caption-pressed: rgba(22, 112, 200, 0.14);\n  --caption-close-hover: #c42b1c;\n  --caption-close-pressed: #b02819;\n\n  /* -- Scrollbar ------------------------------------------------------- */\n  --scrollbar-thumb: rgba(100, 119, 138, 0.32);\n  --scrollbar-thumb-hover: rgba(100, 119, 138, 0.5);\n  --scrollbar-track: transparent;\n}\n\n/* ==========================================================================\n * 2. 外壳：标题栏 / 主题按钮 / 侧栏 / 导航\n * ========================================================================== */\n\n/* 标题栏：白底 + #dfe7ef 发丝线；底色仍走半透明白，自定义背景时能透出壁纸。 */\n:root[data-theme='light'] .titlebar::after {\n  opacity: 0.32;\n}\n\n:root[data-theme='light'] .brand-name {\n  color: var(--reina-ink);\n  font-weight: 650;\n  letter-spacing: 0.01em;\n}\n\n:root[data-theme='light'] .titlebar-divider {\n  background: var(--reina-line);\n  opacity: 1;\n}\n\n/* 标题栏主题按钮：浅色→深色→我的游戏+→浅色；reina 下显示太阳，下一步回浅色。 */\n:root[data-theme='light'] .theme-toggle {\n  border-radius: 10px;\n  color: #36506b;\n}\n\n:root[data-theme='light'] .theme-toggle:hover {\n  background: #eef4fb;\n  color: var(--reina-blue);\n}\n\n:root[data-theme='light'] .theme-toggle:active {\n  background: #e3eef9;\n}\n\n:root[data-theme='light'] .theme-toggle .icon-sun {\n  opacity: 1;\n  transform: rotate(0deg) scale(1);\n}\n\n:root[data-theme='light'] .theme-toggle .icon-moon {\n  opacity: 0;\n  transform: rotate(90deg) scale(0.4);\n}\n\n/* 侧栏：白底、右侧 1px #dfe7ef 分隔线、极浅的右投影（替换 dark 专属规则）。 */\n:root[data-theme='light'] .navview::after {\n  width: 1px;\n  background: var(--reina-line);\n}\n\n:root[data-theme='light'] .navview::before {\n  right: -8px;\n  width: 8px;\n  background: linear-gradient(90deg, rgba(34, 78, 132, 0.07), transparent);\n}\n\n/* 侧栏条目：11px 圆角、蓝灰文字、选中时浅蓝胶囊 + 蓝字。 */\n:root[data-theme='light'] .nav-item,\n:root[data-theme='light'] .nav-action {\n  height: 42px;\n  border-radius: 11px;\n  color: #2b4259;\n  font-weight: 500;\n}\n\n:root[data-theme='light'] .nav-item .icon,\n:root[data-theme='light'] .nav-action .icon {\n  color: #5b7188;\n}\n\n:root[data-theme='light'] .nav-item:not([aria-current='page']):hover,\n:root[data-theme='light'] .nav-action:hover {\n  background: #eef4fb;\n  color: #1c3a58;\n}\n\n:root[data-theme='light'] .nav-item[aria-current='page'] {\n  color: var(--reina-blue-deep);\n}\n\n:root[data-theme='light'] .nav-item[aria-current='page'] .icon {\n  color: var(--reina-blue);\n}\n\n:root[data-theme='light'] .nav-item[aria-current='page'] .nav-item-label {\n  font-weight: 650;\n}\n\n:root[data-theme='light'] .nav-selection {\n  border-radius: 11px;\n  background: var(--reina-blue-soft);\n}\n\n:root[data-theme='light'] .nav-selection::before {\n  width: 3px;\n  height: 18px;\n  background: var(--reina-blue);\n  opacity: 1;\n}\n\n/* 侧栏图标：「我的游戏+」头像做成圆形小头像，去掉插件图标默认的灰色方块底；\n * 插件自定义页面（.nav-item-plugin）的图标同样去掉方块底色。 */\n:root[data-theme='light'] .nav-item .nav-item-img {\n  background: transparent;\n  border-radius: 7px;\n  object-fit: cover;\n}\n\n:root[data-theme='light'] .nav-item[data-route='/game-plus'] .nav-item-img {\n  width: 20px;\n  height: 20px;\n  border-radius: 50%;\n  background: transparent;\n  box-shadow: 0 0 0 1px rgba(22, 112, 200, 0.2), 0 1px 3px rgba(24, 40, 60, 0.16);\n}\n\n:root[data-theme='light'] .nav-item-plugin .nav-item-img {\n  background: transparent;\n  border-radius: 7px;\n  object-fit: cover;\n}\n\n@media (max-width: 940px) {\n  :root[data-theme='light'] .nav-item,\n  :root[data-theme='light'] .nav-action {\n    height: 40px;\n  }\n\n  :root[data-theme='light'] .nav-item[data-route='/game-plus'] .nav-item-img {\n    width: 18px;\n    height: 18px;\n  }\n}\n\n/* 标题栏许可证徽标：只改底色，保留 timed / permanent / expired 各自的彩色描边 */\n:root[data-theme='light'] .navview-license {\n  background: var(--card-bg);\n}\n\n/* ==========================================================================\n * 3. 通用组件（令牌未覆盖或需要 Reina 手感的局部）\n * ========================================================================== */\n\n/* 页面标题与说明 */\n:root[data-theme='light'] .page-title {\n  font-weight: 650;\n  letter-spacing: -0.015em;\n}\n\n:root[data-theme='light'] .page-description {\n  color: var(--reina-muted);\n}\n\n:root[data-theme='light'] .section-title {\n  font-weight: 650;\n}\n\n/* 卡片：16px 圆角；settings-card 是透明容器，保持无边框 */\n:root[data-theme='light'] .card:not(.settings-card) {\n  border-radius: 16px;\n}\n\n/* 主按钮：蓝色实心 + 柔和蓝投影（.btn / .textbox / 分段控件本身已由令牌驱动） */\n:root[data-theme='light'] .btn-accent {\n  box-shadow: 0 2px 8px -2px rgba(22, 112, 200, 0.32);\n}\n\n/* 输入框聚焦：插件式蓝色描边 + 柔和光环；排除搜索框与激活码输入框\n * （它们由外层 .search-field / .activate-field 负责聚焦样式）。 */\n:root[data-theme='light'] .textbox:not(.search-input):not(.activate-input):focus,\n:root[data-theme='light'] .textbox:not(.search-input):not(.activate-input):focus-visible {\n  border-color: #6ca3de;\n  background: #ffffff;\n  box-shadow: 0 0 0 3px rgba(33, 117, 204, 0.12);\n  outline: none;\n}\n\n/* 开关：灰蓝轨道 + 白色圆钮，选中为 Reina 蓝 */\n:root[data-theme='light'] .toggle-track {\n  border-color: #cfdbe8;\n  background: #e4ebf3;\n}\n\n:root[data-theme='light'] .toggle-knob {\n  background: #ffffff;\n  box-shadow: 0 1px 3px rgba(24, 40, 60, 0.28);\n}\n\n:root[data-theme='light'] .toggle input:checked + .toggle-track {\n  border-color: var(--accent);\n  background: var(--accent);\n}\n\n:root[data-theme='light'] .toggle input:checked + .toggle-track .toggle-knob {\n  background: #ffffff;\n  box-shadow: 0 1px 3px rgba(8, 40, 78, 0.3);\n}\n\n/* 复选框 / 单选：避免 10px 的 --radius-sm 把小方框变成圆形 */\n:root[data-theme='light'] .checkbox-box {\n  border-color: #c4d4e4;\n  border-radius: 6px;\n  background: #ffffff;\n}\n\n:root[data-theme='light'] .radio-dot {\n  border-color: #c4d4e4;\n  background: #ffffff;\n}\n\n/* 滑块：白芯 + 蓝环 + 柔光 */\n:root[data-theme='light'] .slider::-webkit-slider-thumb {\n  background: #ffffff;\n  box-shadow: 0 2px 6px rgba(22, 112, 200, 0.28);\n}\n\n/* 进度条：蓝色渐变填充 */\n:root[data-theme='light'] .progress-bar {\n  background: #e6eef7;\n}\n\n:root[data-theme='light'] .progress-value {\n  background: linear-gradient(90deg, #1670c8, #3b93e6);\n}\n\n/* 信息条：12px 圆角 */\n:root[data-theme='light'] .infobar {\n  border-radius: 12px;\n  border-color: var(--reina-line);\n}\n\n/* 分段控件：灰蓝底槽 + 白色选中块 + 蓝字（设置页主题/语言/同步方式共用） */\n:root[data-theme='light'] .segmented {\n  border-color: var(--reina-line);\n  border-radius: 12px;\n  background: #eef3f9;\n}\n\n:root[data-theme='light'] .segmented-item {\n  border-radius: 9px;\n  color: #5a7089;\n  font-weight: 600;\n}\n\n:root[data-theme='light'] .segmented-item:hover {\n  background: rgba(255, 255, 255, 0.65);\n  color: #244a70;\n}\n\n:root[data-theme='light'] .segmented-item[aria-pressed='true'] {\n  background: #ffffff;\n  color: var(--accent);\n  font-weight: 650;\n  box-shadow: 0 1px 4px rgba(29, 60, 101, 0.14),\n    0 0 0 1px rgba(22, 112, 200, 0.14);\n}\n\n/* 弹窗：18px 圆角 + 白底 + 蓝调柔影；确认/成就/分组弹窗的硬编码暗影一并覆盖 */\n:root[data-theme='light'] .dialog {\n  border-radius: 18px;\n}\n\n:root[data-theme='light'] .dialog-confirm {\n  border-color: var(--reina-line);\n  border-radius: 18px;\n  background: var(--flyout-bg);\n  box-shadow: 0 22px 56px -20px rgba(24, 40, 60, 0.3),\n    0 4px 14px rgba(24, 40, 60, 0.08);\n}\n\n:root[data-theme='light'] .dialog-confirm.is-danger .dialog-actions .btn-danger {\n  border-color: #b83a2e;\n  background: #b83a2e;\n  color: #ffffff;\n  box-shadow: 0 8px 20px rgba(184, 58, 46, 0.22);\n}\n\n:root[data-theme='light'] .dialog-confirm.is-danger .dialog-actions .btn-danger:hover {\n  background: #a33328;\n}\n\n/* Toast：白底、14px 圆角、蓝调柔影 */\n:root[data-theme='light'] .toast {\n  border-radius: 14px;\n  background: linear-gradient(\n      105deg,\n      color-mix(in srgb, var(--toast-accent) 6%, transparent),\n      transparent 52%\n    ),\n    var(--flyout-bg);\n  box-shadow: 0 14px 34px -16px rgba(24, 40, 60, 0.28),\n    0 3px 10px rgba(24, 40, 60, 0.08);\n}\n\n/* ==========================================================================\n * 4. 主页（/overview）：英雄卡 + 搜索 + 应用卡片 + 分页\n * ========================================================================== */\n\n/* 英雄区：白卡片、#dfe7ef 边框、淡蓝右上角光晕；弱化点阵与极光 */\n:root[data-theme='light'] .page-hero {\n  border-color: var(--reina-line);\n  border-radius: 18px;\n  box-shadow: var(--card-shadow);\n}\n\n:root[data-theme='light'] body:not(.has-custom-bg) .page-hero {\n  background-color: var(--card-bg);\n  background-image: radial-gradient(\n      120% 170% at 100% 0%,\n      rgba(22, 112, 200, 0.06),\n      transparent 62%\n    ),\n    linear-gradient(150deg, rgba(24, 40, 60, 0.018), transparent 58%);\n}\n\n:root[data-theme='light'] .page-hero::after {\n  opacity: 0.06;\n}\n\n:root[data-theme='light'] .page-hero::before {\n  opacity: 0.1;\n}\n\n/* 英雄区海报：替换硬编码的黑色深投影 */\n:root[data-theme='light'] .hero-preview-cover {\n  border-radius: 14px;\n  box-shadow: inset 0 0 0 1px var(--reina-line),\n    0 10px 24px -16px rgba(34, 78, 132, 0.32),\n    0 2px 8px rgba(34, 78, 132, 0.1);\n}\n\n/* 悬浮预览条：白底、#dfe7ef 边框、柔和蓝影（替换硬编码黑投影） */\n:root[data-theme='light'] .apps-preview-dock {\n  border-color: var(--reina-line);\n  box-shadow: 0 12px 28px -16px rgba(24, 40, 60, 0.24),\n    0 3px 10px rgba(24, 40, 60, 0.06);\n}\n\n/* 搜索框：白底胶囊 + #d5e1ee 描边，聚焦蓝边 + 3px 柔光环 */\n:root[data-theme='light'] .search-field {\n  border-color: var(--control-stroke);\n  background: #ffffff;\n  box-shadow: inset 0 1px 0 #ffffff;\n  backdrop-filter: none;\n  -webkit-backdrop-filter: none;\n}\n\n/* 注意：不覆盖 .search-field 的高度/内边距——首页的 .apps-toolbar-section\n * 把搜索框压到 32px，通用 44px 只用于其它位置，交给原样式按上下文决定。 */\n\n:root[data-theme='light'] .search-field:focus-within {\n  border-color: #6ca3de;\n  background: #ffffff;\n  box-shadow: 0 0 0 3px rgba(33, 117, 204, 0.12);\n}\n\n:root[data-theme='light'] .search-field > .icon {\n  color: #6b87a3;\n}\n\n/* 应用类型色：保留类型区分，但整体换成 Reina 的冷蓝调，去掉紫色 #b57cff */\n:root[data-theme='light'] .app-card[data-kind='game'] {\n  --card-accent: #1670c8;\n}\n\n:root[data-theme='light'] .app-card[data-kind='dlc'] {\n  --card-accent: #4f7fd6;\n}\n\n:root[data-theme='light'] .app-card[data-kind='demo'] {\n  --card-accent: #c98318;\n}\n\n:root[data-theme='light'] .app-card[data-kind='software'] {\n  --card-accent: #1b8a6a;\n}\n\n:root[data-theme='light'] .app-card[data-kind='video'] {\n  --card-accent: #c25a86;\n}\n\n:root[data-theme='light'] .app-card[data-kind='music'] {\n  --card-accent: #1b87aa;\n}\n\n:root[data-theme='light'] .app-card[data-kind='mod'] {\n  --card-accent: #5d7088;\n}\n\n:root[data-theme='light'] .app-card::before {\n  background: linear-gradient(\n    135deg,\n    color-mix(in srgb, var(--card-accent) 92%, transparent),\n    color-mix(in srgb, #4f9be0 70%, transparent) 62%,\n    color-mix(in srgb, #7fb6ec 88%, transparent)\n  );\n}\n\n/* 封面类型角标：与上面的类型色一致 */\n:root[data-theme='light'] .app-type {\n  border-color: rgba(10, 40, 76, 0.16);\n  background: var(--accent);\n  color: #ffffff;\n}\n\n:root[data-theme='light'] .app-type[data-kind='game'] {\n  background: #1670c8;\n}\n\n:root[data-theme='light'] .app-type[data-kind='dlc'] {\n  background: #4f7fd6;\n}\n\n:root[data-theme='light'] .app-type[data-kind='demo'] {\n  background: #c98318;\n}\n\n:root[data-theme='light'] .app-type[data-kind='software'] {\n  background: #1b8a6a;\n}\n\n:root[data-theme='light'] .app-type[data-kind='video'] {\n  background: #c25a86;\n}\n\n:root[data-theme='light'] .app-type[data-kind='music'] {\n  background: #1b87aa;\n}\n\n:root[data-theme='light'] .app-type[data-kind='mod'] {\n  background: #5d7088;\n}\n\n/* 封面 AppID 角标：深海军蓝玻璃 + Reina 蓝悬停/复制态 */\n:root[data-theme='light'] .app-appid {\n  border-color: rgba(255, 255, 255, 0.2);\n  border-radius: 7px;\n  background: rgba(18, 38, 62, 0.72);\n}\n\n:root[data-theme='light'] .app-appid:hover {\n  border-color: rgba(255, 255, 255, 0.28);\n  background: var(--reina-blue);\n}\n\n:root[data-theme='light'] .app-appid.is-copied {\n  border-color: rgba(255, 255, 255, 0.28);\n  background: #14805a;\n  color: #ffffff;\n}\n\n:root[data-theme='light'] .app-appid.is-copy-error {\n  border-color: rgba(255, 255, 255, 0.28);\n  background: #b83a2e;\n  color: #ffffff;\n}\n\n/* 首页/游戏页吸底分页条：替换硬编码黑投影，边框统一到 #dfe7ef */\n:root[data-theme='light'] .page[data-route='/overview'] .pager,\n:root[data-theme='light'] .page[data-route='/games'] .pager {\n  border-color: var(--reina-line);\n  box-shadow: 0 12px 30px -16px rgba(24, 40, 60, 0.22),\n    0 2px 8px rgba(24, 40, 60, 0.06);\n}\n\n/* Steam / SteamDB 图标：Reina 是浅色主题，始终显示深色版图标（补齐 dark 专属规则） */\n:root[data-theme='light'] .app-store-img-light,\n:root[data-theme='light'] .app-steamdb-img-light {\n  display: block;\n}\n\n:root[data-theme='light'] .app-store-img-dark,\n:root[data-theme='light'] .app-steamdb-img-dark {\n  display: none;\n}\n\n/* ==========================================================================\n * 5. 游戏页（/games）：精选条 + 搜索 + 筛选胶囊 + 海报卡\n * ========================================================================== */\n\n:root[data-theme='light'] .games-head-title {\n  font-weight: 650;\n}\n\n/* 精选游戏条：白卡片 + #dfe7ef 边框 + 18px 圆角 */\n:root[data-theme='light'] .games-spot {\n  border-color: var(--reina-line);\n  border-radius: 18px;\n  box-shadow: var(--card-shadow);\n}\n\n:root[data-theme='light'] .games-spot-launch {\n  border-radius: 10px;\n  box-shadow: 0 2px 8px -2px rgba(22, 112, 200, 0.4);\n}\n\n/* 工具栏搜索与刷新：10px 圆角、白底、#d5e1ee 描边 */\n:root[data-theme='light'] .games-toolbar .games-search {\n  border-color: var(--control-stroke);\n  border-radius: 10px;\n  background: #ffffff;\n}\n\n:root[data-theme='light'] .games-toolbar .games-search:focus-within {\n  border-color: #6ca3de;\n  box-shadow: 0 0 0 3px rgba(33, 117, 204, 0.12);\n}\n\n:root[data-theme='light'] .games-toolbar .games-refresh {\n  border-color: var(--control-stroke);\n  border-radius: 10px;\n  background: #ffffff;\n}\n\n/* 筛选胶囊：选中态更接近插件的浅蓝底 + 蓝字 */\n:root[data-theme='light'] .games-filter {\n  border-radius: 999px;\n  color: #5f7489;\n}\n\n:root[data-theme='light'] .games-filter:hover {\n  background: #eef4fb;\n  color: #244a70;\n}\n\n:root[data-theme='light'] .games-filter.is-active {\n  border-color: color-mix(in srgb, var(--accent) 30%, transparent);\n  background: var(--reina-blue-soft);\n  color: var(--reina-blue-deep);\n}\n\n/* 海报卡：18px 圆角由 --radius-lg 提供；类型色/暗色遮罩属于封面画面，\n * 保持与 light/dark 一致，避免破坏封面可读性。 */\n:root[data-theme='light'] .game-card {\n  border-radius: 18px;\n}\n\n/* ==========================================================================\n * 6. 「我的游戏+」页（/game-plus）\n * ----------------------------------------------------------------------------\n * 该页由 game-plus.js 自带完整插件样式（.rm-shell 等），并在注入的样式中用\n * #content.content:has(> .page[data-route='/game-plus'] .rm-shell) 完成满宽、\n * 满高、隐藏页头。本文件刻意不定义任何 .content / .page / .page-body /\n * .page-header 的尺寸或背景规则，因此不会与它的内联优先级冲突。\n * ========================================================================== */\n\n/* ==========================================================================\n * 7. 插件页（/plugins）：插件卡片、权限徽标、开发者文档\n * ========================================================================== */\n\n:root[data-theme='light'] .plugin-card {\n  border-color: var(--reina-line);\n  border-radius: 16px;\n  background: var(--card-bg);\n  box-shadow: var(--card-shadow);\n  transition: border-color 160ms var(--ease-standard),\n    box-shadow 160ms var(--ease-standard);\n}\n\n:root[data-theme='light'] .plugin-card:not(.is-broken):hover {\n  border-color: #c4d9ee;\n  box-shadow: var(--card-shadow-hover);\n}\n\n:root[data-theme='light'] .plugin-card.is-broken {\n  border-color: color-mix(in srgb, var(--critical) 32%, var(--reina-line));\n  background: color-mix(in srgb, var(--critical) 6%, var(--card-bg));\n}\n\n:root[data-theme='light'] .plugin-icon {\n  border-color: #cfe1f5;\n  border-radius: 11px;\n  background: var(--reina-blue-soft);\n  color: var(--accent);\n}\n\n:root[data-theme='light'] .plugin-id {\n  border-radius: 6px;\n}\n\n:root[data-theme='light'] .plugins-toolbar .btn,\n:root[data-theme='light'] .plugin-docs-toolbar .btn {\n  border-radius: 10px;\n}\n\n:root[data-theme='light'] .plugin-remove,\n:root[data-theme='light'] .plugin-export {\n  border-radius: 9px;\n}\n\n/* 插件页开关：与宿主 toggle 相同的灰蓝轨道 + 白色圆钮 */\n:root[data-theme='light'] .plugin-toggle {\n  border-color: #cfdbe8;\n  background: #e4ebf3;\n}\n\n:root[data-theme='light'] .plugin-toggle-thumb {\n  background: #ffffff;\n  box-shadow: 0 1px 3px rgba(24, 40, 60, 0.28);\n}\n\n:root[data-theme='light'] .plugin-toggle.is-on {\n  border-color: var(--accent);\n  background: var(--accent);\n}\n\n:root[data-theme='light'] .plugin-toggle.is-on .plugin-toggle-thumb {\n  background: #ffffff;\n}\n\n/* Python 权限徽标：原硬编码 #d29922 改为 Reina 的琥珀色 */\n:root[data-theme='light'] .plugin-perm.is-python {\n  border-color: color-mix(in srgb, var(--warning) 42%, var(--reina-line));\n  color: color-mix(in srgb, var(--warning) 86%, var(--text-primary));\n}\n\n:root[data-theme='light'] .plugins-empty,\n:root[data-theme='light'] .plugin-disabled {\n  border: 1px dashed var(--reina-line-strong);\n  border-radius: 16px;\n  background: var(--card-bg);\n  box-shadow: var(--card-shadow);\n}\n\n/* 开发者文档：白卡片 + 浅蓝代码块 */\n:root[data-theme='light'] .plugin-docs-body {\n  border-color: var(--reina-line);\n  border-radius: 16px;\n  background: var(--card-bg);\n  box-shadow: var(--card-shadow);\n}\n\n:root[data-theme='light'] .plugin-docs-body pre.doc-code {\n  border-color: #e4ecf4;\n  border-radius: 12px;\n  background: #f4f8fd;\n}\n\n:root[data-theme='light'] .doc-copy {\n  border-radius: 7px;\n  background: #ffffff;\n}\n\n/* ==========================================================================\n * 8. 设置页（/settings）：分组卡片、图标、主题分段控件\n * ========================================================================== */\n\n:root[data-theme='light'] .settings-group {\n  border-color: var(--reina-line);\n  border-radius: 18px;\n}\n\n:root[data-theme='light'] .settings-group-head {\n  padding: 15px 18px 13px;\n  border-bottom-color: var(--reina-line);\n}\n\n:root[data-theme='light'] .settings-group-icon {\n  width: 36px;\n  height: 36px;\n  border-color: #cfe1f5;\n  border-radius: 11px;\n  background: var(--reina-blue-soft);\n  color: var(--accent);\n}\n\n:root[data-theme='light'] .settings-group-title {\n  font-weight: 650;\n}\n\n:root[data-theme='light'] .settings-group-sub {\n  color: var(--reina-muted);\n}\n\n:root[data-theme='light'] .settings-card {\n  gap: 14px;\n  padding: 18px;\n}\n\n:root[data-theme='light'] .settings-field-title {\n  color: var(--reina-ink);\n  font-weight: 600;\n}\n\n:root[data-theme='light'] .settings-field-sub,\n:root[data-theme='light'] .settings-note {\n  color: var(--reina-faint);\n}\n\n:root[data-theme='light'] .settings-slider-value {\n  color: var(--reina-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n/* 主题分段控件（「界面」分组内，id=\"ui-theme\"，4 项：跟随系统/浅色/深色/我的游戏+） */\n:root[data-theme='light'] .settings-theme-switch {\n  gap: 2px;\n  padding: 3px;\n  border-color: var(--reina-line);\n  border-radius: 12px;\n  background: #eef3f9;\n}\n\n:root[data-theme='light'] .settings-theme-switch .segmented-item {\n  min-width: 66px;\n  height: 30px;\n  padding: 0 12px;\n  border-radius: 9px;\n  color: #5a7089;\n  font-size: 12px;\n  font-weight: 600;\n  white-space: nowrap;\n}\n\n:root[data-theme='light'] .settings-theme-switch .segmented-item:hover {\n  background: rgba(255, 255, 255, 0.65);\n  color: #244a70;\n}\n\n:root[data-theme='light'] .settings-theme-switch .segmented-item[aria-pressed='true'] {\n  background: #ffffff;\n  color: var(--accent);\n  font-weight: 650;\n  box-shadow: 0 1px 4px rgba(29, 60, 101, 0.14),\n    0 0 0 1px rgba(22, 112, 200, 0.14);\n}\n\n/* 自定义背景预览框 */\n:root[data-theme='light'] .settings-background-preview {\n  border-color: var(--reina-line);\n  border-radius: 12px;\n  background-color: var(--reina-blue-soft);\n}\n\n/* ==========================================================================\n * 9. 激活页（/activate）：把无边框布局恢复成 Reina 白色卡片\n * ========================================================================== */\n\n:root[data-theme='light'] #activation-card.activate-card {\n  gap: var(--space-4);\n  padding: 22px 24px;\n  border: 1px solid var(--reina-line);\n  border-radius: 18px;\n  background-color: var(--card-bg);\n  background-image: linear-gradient(\n    180deg,\n    rgba(22, 112, 200, 0.045),\n    transparent 200px\n  );\n  box-shadow: var(--card-shadow);\n}\n\n:root[data-theme='light'] #activation-card.activate-card.is-activated {\n  border-color: color-mix(in srgb, var(--success) 26%, var(--reina-line));\n  background-image: linear-gradient(\n      180deg,\n      color-mix(in srgb, var(--success) 6%, transparent),\n      transparent 240px\n    ),\n    linear-gradient(\n      90deg,\n      transparent,\n      color-mix(in srgb, var(--success) 30%, transparent) 30%,\n      color-mix(in srgb, var(--accent) 26%, transparent) 70%,\n      transparent\n    );\n  background-size: auto, 100% 1px;\n  background-position: top left, top left;\n  background-repeat: no-repeat, no-repeat;\n}\n\n:root[data-theme='light'] .activate-faq {\n  padding: 20px 24px;\n  border: 1px solid var(--reina-line);\n  border-radius: 18px;\n  background: var(--card-bg);\n  box-shadow: var(--card-shadow);\n}\n\n:root[data-theme='light'] .activate-faq-head {\n  border-bottom-color: var(--reina-line);\n}\n\n:root[data-theme='light'] .activate-faq-item {\n  border-bottom-color: #edf2f7;\n}\n\n:root[data-theme='light'] .activate-faq-item:hover {\n  border-bottom-color: #e4edf6;\n}\n\n/* 指纹提交按钮：浅色下沿用 Reina 蓝实心 + 柔光，补齐 dark 专属变量之外的手感 */\n:root[data-theme='light'] .activate-submit {\n  --submit-edge: color-mix(in srgb, #1670c8 78%, #0a3a6b);\n  --submit-glow: rgba(22, 112, 200, 0.35);\n  --submit-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28),\n    0 2px 8px -2px rgba(22, 112, 200, 0.34);\n  border-radius: 12px;\n}\n\n:root[data-theme='light'] .activate-submit:active {\n  box-shadow: inset 0 2px 6px rgba(8, 40, 78, 0.3);\n}\n\n:root[data-theme='light'] .activate-field {\n  border-color: var(--control-stroke);\n  border-radius: 13px;\n}\n\n/* ==========================================================================\n * 10. 切换账号页（/accounts）\n * ========================================================================== */\n\n:root[data-theme='light'] .accounts-top {\n  border-bottom-color: var(--reina-line);\n}\n\n/* 账号选择区恢复为插件式白色卡片（原无边框设计在 Reina 下收进一张白卡） */\n:root[data-theme='light'] .accounts-main {\n  padding: 10px 16px 16px;\n  border: 1px solid var(--reina-line);\n  border-radius: 18px;\n  background: var(--card-bg);\n  box-shadow: var(--card-shadow);\n}\n\n:root[data-theme='light'] .accounts-picker-head {\n  padding: 8px 0 12px;\n}\n\n:root[data-theme='light'] .accounts-search {\n  height: 32px;\n  border-color: var(--reina-line);\n  background: #ffffff;\n}\n\n:root[data-theme='light'] .accounts-search:focus-within {\n  border-color: #6ca3de;\n  background: #ffffff;\n  box-shadow: 0 0 0 3px rgba(33, 117, 204, 0.12);\n}\n\n:root[data-theme='light'] .account-tile {\n  border-radius: 18px;\n}\n\n:root[data-theme='light'] .account-tile:hover {\n  background: #eef4fb;\n}\n\n:root[data-theme='light'] .account-tile.is-selected {\n  border-color: color-mix(in srgb, var(--accent) 32%, transparent);\n  background: var(--reina-blue-soft);\n}\n\n:root[data-theme='light'] .accounts-detail-pane {\n  padding: 16px 0 0;\n  border-top-color: #e8eef5;\n}\n\n:root[data-theme='light'] .accounts-count-badge {\n  border-radius: 999px;\n  background: var(--reina-blue-soft);\n  color: var(--reina-blue-deep);\n}\n\n/* 账号右键菜单 / 子菜单：替换硬编码黑色深投影 */\n:root[data-theme='light'] .account-menu,\n:root[data-theme='light'] .account-submenu {\n  border-color: var(--reina-line-strong);\n  border-radius: 14px;\n  background: var(--flyout-bg);\n  box-shadow: var(--flyout-shadow);\n}\n\n/* 旧版 showcase hero（当前 DOM 已不渲染，但保留覆盖以防回退版本出现紫色/粉色硬编码） */\n:root[data-theme='light'] .accounts-hero {\n  border-color: var(--reina-line);\n}\n\n:root[data-theme='light'] .accounts-hero-title {\n  background: linear-gradient(\n    100deg,\n    var(--text-primary) 10%,\n    color-mix(in srgb, var(--accent) 85%, transparent) 55%,\n    color-mix(in srgb, #4f9be0 82%, var(--text-primary)) 95%\n  );\n  -webkit-background-clip: text;\n  background-clip: text;\n  color: transparent;\n}\n\n:root[data-theme='light'] .accounts-aurora-b {\n  background: radial-gradient(circle, rgba(79, 155, 224, 0.45), transparent 66%);\n}\n\n:root[data-theme='light'] .accounts-aurora-c {\n  background: radial-gradient(circle, rgba(120, 190, 240, 0.38), transparent 66%);\n}\n\n:root[data-theme='light'] .accounts-stack-card {\n  background: linear-gradient(\n    140deg,\n    color-mix(in srgb, var(--accent) 16%, transparent),\n    color-mix(in srgb, #6fb0ea 10%, transparent) 60%,\n    transparent\n  );\n}\n\n:root[data-theme='light'] .accounts-hero-current {\n  background: linear-gradient(\n        color-mix(in srgb, var(--card-bg) 90%, transparent),\n        color-mix(in srgb, var(--card-bg) 78%, transparent)\n      )\n      padding-box,\n    linear-gradient(\n        135deg,\n        color-mix(in srgb, var(--accent) 70%, transparent),\n        rgba(111, 176, 234, 0.6) 55%,\n        rgba(156, 201, 242, 0.52)\n      )\n      border-box;\n}\n\n:root[data-theme='light'] .accounts-portrait-ring {\n  background: conic-gradient(\n    from 0deg,\n    color-mix(in srgb, var(--accent) 90%, transparent),\n    #6fb0ea,\n    #9cc9f2,\n    color-mix(in srgb, var(--accent) 90%, transparent)\n  );\n}\n\n:root[data-theme='light'] .accounts-avatar {\n  background: linear-gradient(\n    145deg,\n    color-mix(in srgb, var(--accent) 24%, transparent),\n    color-mix(in srgb, #6fb0ea 18%, transparent)\n  );\n  box-shadow: inset 0 2px 6px rgba(24, 40, 60, 0.18);\n}\n\n/* ==========================================================================\n * 11. D加密共享页（/denuvo）：双栏白卡片 + 列表项\n * ========================================================================== */\n\n:root[data-theme='light'] .drm-games,\n:root[data-theme='light'] .drm-detail {\n  border-color: var(--reina-line);\n  box-shadow: var(--card-shadow);\n}\n\n:root[data-theme='light'] .drm-games-head,\n:root[data-theme='light'] .drm-detail-head {\n  border-bottom-color: var(--reina-line);\n}\n\n:root[data-theme='light'] .drm-game {\n  border-radius: 11px;\n}\n\n:root[data-theme='light'] .drm-game.is-selected {\n  border-color: color-mix(in srgb, var(--accent) 34%, var(--reina-line));\n  background: #eef5fd;\n}\n\n:root[data-theme='light'] .drm-account {\n  border-color: var(--reina-line);\n  border-radius: 11px;\n  background: var(--card-bg);\n}\n\n:root[data-theme='light'] .drm-account:hover {\n  border-color: var(--reina-line-strong);\n  background: #f2f7fd;\n}\n\n:root[data-theme='light'] .drm-account.is-selected {\n  border-color: color-mix(in srgb, var(--accent) 34%, var(--reina-line));\n  background: #eef5fd;\n}\n\n:root[data-theme='light'] .drm-cover {\n  border-color: var(--reina-line);\n  border-radius: 8px;\n  background: #eef4fb;\n}\n\n:root[data-theme='light'] .drm-detail-cover {\n  border-color: var(--reina-line);\n  border-radius: 10px;\n  background: #eef4fb;\n}\n\n:root[data-theme='light'] .drm-detail-best {\n  border-color: color-mix(in srgb, var(--success) 24%, var(--reina-line));\n  background: color-mix(in srgb, var(--success) 8%, #ffffff);\n}\n\n:root[data-theme='light'] .drm-upload-account {\n  border-radius: 10px;\n}\n\n/* ==========================================================================\n * 12. 成就管理 / 分组弹窗\n * ========================================================================== */\n\n:root[data-theme='light'] .achievement-dialog {\n  border-color: var(--reina-line);\n  border-radius: 20px;\n  background: radial-gradient(\n      140% 120% at 88% -20%,\n      rgba(22, 112, 200, 0.1),\n      transparent 55%\n    ),\n    var(--flyout-bg);\n  box-shadow: 0 28px 70px -24px rgba(24, 40, 60, 0.35),\n    0 6px 18px rgba(24, 40, 60, 0.1);\n}\n\n:root[data-theme='light'] .ach-head {\n  border-bottom-color: var(--reina-line);\n}\n\n:root[data-theme='light'] .ach-item {\n  border-color: var(--reina-line);\n  border-radius: 14px;\n  background: #fafcfe;\n}\n\n:root[data-theme='light'] .ach-item:hover {\n  border-color: var(--reina-line-strong);\n  background: #f2f7fd;\n}\n\n:root[data-theme='light'] .ach-item.is-unlocked {\n  border-color: color-mix(in srgb, var(--success) 26%, var(--reina-line));\n  background: color-mix(in srgb, var(--success) 7%, #ffffff);\n}\n\n:root[data-theme='light'] .ach-item.is-unlocked:hover {\n  background: color-mix(in srgb, var(--success) 11%, #ffffff);\n}\n\n:root[data-theme='light'] .ach-filter {\n  border-radius: 8px;\n}\n\n:root[data-theme='light'] .ach-bulk-group {\n  border-color: var(--reina-line);\n  border-radius: 12px;\n  background: #f4f8fd;\n}\n\n:root[data-theme='light'] .ach-bulk {\n  border-radius: 8px;\n}\n\n:root[data-theme='light'] .ach-group-head {\n  border-bottom-color: #e8eef5;\n}\n\n:root[data-theme='light'] .game-group-dialog {\n  border-color: var(--reina-line);\n  border-radius: 18px;\n  background: var(--flyout-bg);\n  box-shadow: 0 24px 64px -22px rgba(24, 40, 60, 0.32),\n    0 4px 14px rgba(24, 40, 60, 0.08);\n}\n\n:root[data-theme='light'] .game-group-head {\n  border-bottom-color: var(--reina-line);\n}\n\n:root[data-theme='light'] .game-group-head-icon {\n  border-color: #cfe1f5;\n  border-radius: 11px;\n  background: var(--reina-blue-soft);\n  color: var(--accent);\n}\n\n:root[data-theme='light'] .game-group-item {\n  border-radius: 12px;\n}\n\n/* ==========================================================================\n * 13. 拖放 / 导入提示 / 更新弹窗 / 账号上传弹窗\n * ========================================================================== */\n\n/* 全窗口拖放遮罩：深色 #05070b 改为 Reina 深海军蓝半透明 */\n:root[data-theme='light'] .file-drop-overlay {\n  background: rgba(18, 38, 62, 0.42);\n}\n\n:root[data-theme='light'] .file-drop-card {\n  border-color: color-mix(in srgb, var(--accent) 38%, var(--reina-line-strong));\n  border-radius: 18px;\n  box-shadow: 0 24px 60px -24px rgba(24, 40, 60, 0.38),\n    0 4px 14px rgba(24, 40, 60, 0.1);\n}\n\n/* 导入完成提示卡 */\n:root[data-theme='light'] .import-toast {\n  border-radius: 14px;\n  box-shadow: 0 18px 42px -20px rgba(24, 40, 60, 0.3),\n    0 4px 12px rgba(24, 40, 60, 0.08);\n}\n\n/* 强制更新弹窗 */\n:root[data-theme='light'] .dialog-update.is-forced {\n  border-color: var(--reina-line);\n  border-radius: 18px;\n  background: var(--flyout-bg);\n  box-shadow: 0 26px 64px -24px rgba(24, 40, 60, 0.34),\n    0 6px 18px rgba(24, 40, 60, 0.1);\n}\n\n:root[data-theme='light'] .update-app-icon {\n  border-color: var(--reina-line);\n  border-radius: 13px;\n  background: #ffffff;\n  box-shadow: 0 8px 18px -12px rgba(24, 40, 60, 0.28);\n}\n\n/* 上传账号弹窗 */\n:root[data-theme='light'] .drm-account-dialog {\n  border-color: var(--reina-line);\n  border-radius: 18px;\n}\n\n/* ==========================================================================\n * 14. 自定义壁纸模式（与 base.css 的磨砂玻璃体系保持兼容）\n * ========================================================================== */\n\n:root[data-theme='light'] body.has-custom-bg .accounts-main,\n:root[data-theme='light'] body.has-custom-bg #activation-card.activate-card,\n:root[data-theme='light'] body.has-custom-bg .activate-faq,\n:root[data-theme='light'] body.has-custom-bg .plugin-card,\n:root[data-theme='light'] body.has-custom-bg .plugin-docs-body {\n  background: color-mix(in srgb, var(--bg-base) 34%, transparent);\n  backdrop-filter: blur(14px) saturate(145%);\n  -webkit-backdrop-filter: blur(14px) saturate(145%);\n}\n\n:root[data-theme='light'] body.has-custom-bg .titlebar {\n  background: linear-gradient(\n    180deg,\n    color-mix(in srgb, #ffffff 28%, transparent),\n    color-mix(in srgb, #ffffff 12%, transparent)\n  );\n}\n\n/* ==========================================================================\n * 15. 减少动态效果\n * ========================================================================== */\n@media (prefers-reduced-motion: reduce) {\n  :root[data-theme='light'] .plugin-card,\n  :root[data-theme='light'] .theme-toggle .icon {\n    transition: none;\n  }\n}\n";
+const REINA_SHELL_CSS = "/*\n * Reina shell (theme plugin): replaces the Fluent NavigationView with the\n * 「我的游戏+」 rail.  The old nav stays in the DOM (hidden) so plugin-host can\n * keep registering plugin pages; those entries appear in the 「软件」 flyout.\n */\n\n.app-body {\n  grid-template-columns: 80px minmax(0, 1fr) !important;\n}\n\n.app-body > .navview {\n  display: none !important;\n}\n\n/* -- Left rail --------------------------------------------------------- */\n.reina-rail {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  min-height: 0;\n  height: 100%;\n  padding: 12px 7px 10px;\n  background: var(--card-bg);\n  border-right: 1px solid var(--card-stroke);\n  box-sizing: border-box;\n}\n\n.reina-rail-nav {\n  display: flex;\n  flex: 1 1 auto;\n  flex-direction: column;\n  gap: 6px;\n  min-height: 0;\n  padding: 2px 0;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  scrollbar-width: none;\n}\n\n.reina-rail-nav::-webkit-scrollbar {\n  width: 0;\n  height: 0;\n}\n\n.reina-rail-btn {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 3px;\n  width: 100%;\n  min-width: 0;\n  min-height: 54px;\n  padding: 7px 1px;\n  border: 0;\n  border-radius: 11px;\n  background: transparent;\n  color: var(--text-secondary);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 650;\n  line-height: 1.3;\n  text-align: center;\n  white-space: nowrap;\n  cursor: default;\n  transition:\n    background-color 140ms var(--ease-standard),\n    color 140ms var(--ease-standard),\n    transform 120ms var(--ease-standard);\n}\n\n.reina-rail-btn svg {\n  display: block;\n  width: 21px;\n  height: 21px;\n  flex: none;\n}\n\n.reina-rail-btn:hover {\n  background: var(--subtle-hover);\n  color: var(--text-primary);\n}\n\n.reina-rail-btn:active {\n  transform: scale(0.97);\n}\n\n.reina-rail-btn[aria-current='page'],\n.reina-rail-btn.is-active {\n  background: var(--accent-subtle-bg);\n  color: var(--accent);\n}\n\n.reina-rail-btn:focus-visible {\n  outline: 2px solid var(--accent);\n  outline-offset: 2px;\n}\n\n.reina-rail-foot {\n  flex: none;\n  margin-top: 8px;\n  padding-top: 8px;\n  border-top: 1px solid var(--card-stroke);\n}\n\n/* -- 「软件」 flyout ---------------------------------------------------- */\n.reina-menu-backdrop {\n  position: fixed;\n  inset: 0 0 0 80px;\n  z-index: 70;\n  background: transparent;\n}\n\n.reina-menu {\n  position: fixed;\n  left: 88px;\n  bottom: 14px;\n  z-index: 71;\n  width: 244px;\n  max-height: min(72vh, 540px);\n  padding: 8px;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  border: 1px solid var(--card-stroke);\n  border-radius: 16px;\n  background: var(--flyout-bg);\n  box-shadow: var(--flyout-shadow);\n  color: var(--text-primary);\n  box-sizing: border-box;\n  animation: reina-menu-in 150ms var(--ease-decelerate);\n}\n\n.reina-menu[hidden],\n.reina-menu-backdrop[hidden] {\n  display: none !important;\n}\n\n@keyframes reina-menu-in {\n  from {\n    opacity: 0;\n    transform: translateY(6px) scale(0.98);\n  }\n  to {\n    opacity: 1;\n    transform: translateY(0) scale(1);\n  }\n}\n\n.reina-menu-section {\n  padding: 6px 10px 4px;\n  color: var(--text-tertiary);\n  font-size: 10.5px;\n  font-weight: 650;\n  letter-spacing: 0.08em;\n  text-transform: uppercase;\n}\n\n.reina-menu-sep {\n  height: 1px;\n  margin: 6px 8px;\n  background: var(--card-stroke);\n}\n\n.reina-menu-item {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  width: 100%;\n  min-height: 36px;\n  padding: 7px 10px;\n  border: 0;\n  border-radius: 10px;\n  background: transparent;\n  color: var(--text-primary);\n  font: inherit;\n  font-size: 13px;\n  font-weight: 500;\n  text-align: left;\n  cursor: default;\n  transition:\n    background-color 120ms var(--ease-standard),\n    color 120ms var(--ease-standard);\n}\n\n.reina-menu-item svg {\n  flex: none;\n  width: 16px;\n  height: 16px;\n  color: var(--text-secondary);\n}\n\n.reina-menu-item:hover {\n  background: var(--subtle-hover);\n}\n\n.reina-menu-item[aria-current='page'] {\n  background: var(--accent-subtle-bg);\n  color: var(--accent);\n  font-weight: 600;\n}\n\n.reina-menu-item[aria-current='page'] svg {\n  color: var(--accent);\n}\n\n.reina-menu-item:focus-visible {\n  outline: 2px solid var(--accent);\n  outline-offset: -2px;\n}\n\n/* -- Reina palette (light theme) --------------------------------------- */\n:root[data-theme='light'] .reina-rail {\n  background: #ffffff;\n  border-right-color: #dfe7ef;\n}\n\n:root[data-theme='light'] .reina-rail-btn {\n  color: #596879;\n}\n\n:root[data-theme='light'] .reina-rail-btn:hover {\n  background: #eef4fb;\n  color: #1c3a58;\n}\n\n:root[data-theme='light'] .reina-rail-btn[aria-current='page'],\n:root[data-theme='light'] .reina-rail-btn.is-active {\n  background: #e8f1fc;\n  color: #125eb4;\n}\n\n:root[data-theme='light'] .reina-rail-foot {\n  border-top-color: #e7edf4;\n}\n\n:root[data-theme='light'] .reina-menu {\n  border-color: #dfe7ef;\n  background: #ffffff;\n  box-shadow:\n    0 18px 44px -18px rgba(24, 40, 60, 0.24),\n    0 4px 12px rgba(24, 40, 60, 0.08);\n}\n\n:root[data-theme='light'] .reina-menu-item {\n  color: #22364c;\n}\n\n:root[data-theme='light'] .reina-menu-item:hover {\n  background: #eef4fb;\n}\n\n:root[data-theme='light'] .reina-menu-item[aria-current='page'] {\n  background: #e8f1fc;\n  color: #125eb4;\n}\n\n/* -- Hide the plugin page's own rail: the shell rail replaces it ------- */\nbody:has(.reina-rail) .page[data-route='/plugins/game-library-plus-reina/home'] .rm-shell {\n  grid-template-columns: minmax(0, 1fr) !important;\n}\n\nbody:has(.reina-rail) .page[data-route='/plugins/game-library-plus-reina/home'] .rm-rail {\n  display: none !important;\n}\n\n@media (max-width: 940px) {\n  .app-body {\n    grid-template-columns: 72px minmax(0, 1fr) !important;\n  }\n\n  .reina-rail {\n    padding-inline: 4px;\n  }\n\n  .reina-rail-btn {\n    min-height: 50px;\n    font-size: 11px;\n  }\n\n  .reina-rail-btn svg {\n    width: 19px;\n    height: 19px;\n  }\n\n  .reina-menu-backdrop {\n    left: 72px;\n  }\n\n  .reina-menu {\n    left: 80px;\n  }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .reina-menu {\n    animation: none;\n  }\n\n  .reina-rail-btn {\n    transition: none;\n  }\n}\n";
+
+/*
+ * Reina shell for the 「我的游戏+」 theme plugin.
+ *
+ * The plugin replaces SteamUnlock's Fluent sidebar with the plugin's own rail
+ * (persistent across all routes), hides the old NavigationView, defaults the
+ * app to the plugin page, and exposes the original SteamUnlock pages from the
+ * 「软件」 flyout.  Everything here uses the plugin context only; no app source
+ * changes are required.
+ */
+
+const REINA_PLUGIN_ID = 'game-library-plus-reina';
+const REINA_PLUGIN_ROUTE = '/plugins/game-library-plus-reina/home';
+
+const RAIL_ITEMS = [
+  ['home', '主页', 'M3 10 12 3l9 7v10h-6v-6H9v6H3z'],
+  ['library', '游戏仓库', 'M5 3h14v18H5z M8 7h8 M8 11h8 M8 15h5'],
+  ['search', '额外搜索', 'M20 20l-4.1-4.1M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0z'],
+  ['trainers', '修改器', 'M13 3 4 14h7l-1 7 10-11h-7l1-7Z'],
+  ['saves', '存档', 'M5 3h11l3 3v15H5z M8 3v6h8V3 M8 15h8v6H8z'],
+  ['import', '导入', 'M12 3v11 M12 14l4.3-4.3 M12 14L7.7 9.7 M4 20h16'],
+  ['favorites', '收藏夹', 'm12 2 3.1 6.3 7 .9-5 4.9 1.2 7L12 18l-6.3 3.1 1.2-7-5-4.9 7-.9z'],
+  ['stats', '统计', 'M4 21V13h4v8 M10 21V8h4v13 M16 21V3h4v18'],
+  ['settings', '设置', 'M4 6h16 M4 12h16 M4 18h16 M8 4v4 M15 10v4 M10 16v4'],
+];
+
+const SOFTWARE_ICON = 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z';
+
+const APP_ITEMS = [
+  ['/overview', '应用库', '#i-grid', '安装 / 锁定 / 仅 DLC'],
+  ['/games', '游戏', '#i-gamepad', '成就 / 分组 / 删除'],
+  ['/accounts', '切换账号', '#i-user', ''],
+  ['/denuvo', 'D加密共享', '#i-lock', ''],
+  ['/activate', '激活', '#i-shield', ''],
+  ['/plugins', '插件', '#i-puzzle', ''],
+  ['/settings', '软件设置', '#i-sliders', '主题 / 背景 / 云存档 / 语言'],
+];
+
+const PLUGIN_KEYS = new Set(RAIL_ITEMS.map(([key]) => key));
+const APP_ROUTES = new Set(APP_ITEMS.map(([route]) => route));
+
+function reinaCurrentRoute() {
+  try {
+    if (window.__app && typeof window.__app.current === 'function') {
+      return String(window.__app.current() || '');
+    }
+  } catch {
+    /* fall through */
+  }
+  return String(window.location.hash || '').replace(/^#/, '');
+}
+
+function reinaNavigate(path) {
+  try {
+    if (window.__app && typeof window.__app.navigate === 'function') {
+      return Promise.resolve(window.__app.navigate(path));
+    }
+  } catch {
+    /* fall through */
+  }
+  window.location.hash = '#' + path;
+  return Promise.resolve();
+}
+
+function reinaGlyph(doc, path, viewBox = '0 0 24 24') {
+  const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', viewBox);
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.8');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  const p = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
+  p.setAttribute('d', path);
+  svg.append(p);
+  return svg;
+}
+
+function reinaSprite(doc, id) {
+  const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = doc.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', id);
+  svg.append(use);
+  return svg;
+}
+
+async function createReinaStore(ctx) {
+  const fallback = ctx.storage || {};
+  const state = {};
+  try {
+    if (ctx.backend) {
+      const saved = await ctx.backend.call('ui_state_load');
+      if (saved && typeof saved.state === 'object' && saved.state) {
+        Object.assign(state, saved.state);
+      }
+      const prefs = await ctx.backend.call('preferences_load');
+      if (!Array.isArray(state.favorites) && Array.isArray(prefs?.favorites)) {
+        state.favorites = prefs.favorites;
+      }
+    }
+  } catch {
+    /* keep going with the plugin's localStorage fallback */
+  }
+  const write = (key, value) => {
+    const k = String(key);
+    if (value === null || value === undefined) delete state[k];
+    else state[k] = value;
+    try {
+      if (ctx.backend) {
+        ctx.backend.call('ui_state_save', k, value ?? null).catch(() => {});
+      }
+    } catch {
+      /* storage is best-effort */
+    }
+  };
+  return {
+    get(key, fallbackValue = null) {
+      const k = String(key);
+      if (Object.prototype.hasOwnProperty.call(state, k)) return state[k];
+      return typeof fallback.get === 'function' ? fallback.get(k, fallbackValue) : fallbackValue;
+    },
+    set(key, value) {
+      try {
+        write(key, value);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    remove(key) {
+      try {
+        write(key, null);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
+async function prepareReinaTheme(ctx) {
+  // The reference interface is the light Reina theme: ask the host to persist
+  // light (plugins with write permission) and apply it immediately.
+  try {
+    if (window.__app && typeof window.__app.setTheme === 'function') {
+      await window.__app.setTheme('light');
+    } else {
+      await ctx.call('set_theme', 'light');
+    }
+  } catch {
+    /* missing write permission: still paint the light palette below */
+  }
+  try {
+    document.documentElement.dataset.theme = 'light';
+  } catch {
+    /* ignore */
+  }
+}
+
+function setupReinaShell(ctx) {
+  const doc = document;
+  const body = doc.querySelector('.app-body');
+  if (!body) return () => {};
+
+  const removeStyle = ctx.ui.injectStyle(
+    REINA_THEME_CSS + '\n' + REINA_SHELL_CSS,
+    'reina-theme'
+  );
+
+  let rail = null;
+  let railNav = null;
+  let softwareBtn = null;
+  let menu = null;
+  let backdrop = null;
+  let lastGamePlusPage = 'home';
+  let activeKey = 'home';
+  let menuOpen = false;
+  const cleanups = [];
+
+  function setActive(key) {
+    activeKey = key;
+    if (railNav) {
+      for (const button of railNav.querySelectorAll('.reina-rail-btn')) {
+        if (button.dataset.reinaKey === key) button.setAttribute('aria-current', 'page');
+        else button.removeAttribute('aria-current');
+      }
+    }
+    if (softwareBtn) {
+      const appActive = key === 'software';
+      softwareBtn.classList.toggle('is-active', appActive);
+      if (appActive) softwareBtn.setAttribute('aria-current', 'page');
+      else softwareBtn.removeAttribute('aria-current');
+    }
+    syncMenuActive();
+  }
+
+  function syncMenuActive() {
+    if (!menu) return;
+    const current = reinaCurrentRoute();
+    for (const item of menu.querySelectorAll('.reina-menu-item')) {
+      const route = item.dataset.route || '';
+      let active = false;
+      if (item.dataset.pluginPage) {
+        const hidden = route
+          ? doc.querySelector(`#nav-list .nav-item-plugin[data-route="${route}"]`)
+          : null;
+        active = Boolean(hidden?.getAttribute('aria-current') === 'page');
+      } else if (route) {
+        active = current === route;
+      }
+      if (active) item.setAttribute('aria-current', 'page');
+      else item.removeAttribute('aria-current');
+    }
+  }
+
+  function makeMenuItem({ route = '', label, iconId, hint = '', action = null, plugin = false }) {
+    const button = doc.createElement('button');
+    button.type = 'button';
+    button.className = 'reina-menu-item';
+    button.setAttribute('role', 'menuitem');
+    if (route) button.dataset.route = route;
+    if (plugin) button.dataset.pluginPage = '1';
+    if (hint) button.title = hint;
+    button.append(reinaSprite(doc, iconId));
+    const text = doc.createElement('span');
+    text.textContent = label;
+    button.append(text);
+    if (action) button.addEventListener('click', action);
+    return button;
+  }
+
+  function rebuildMenu() {
+    if (!menu) return;
+    menu.replaceChildren();
+    const appTitle = doc.createElement('div');
+    appTitle.className = 'reina-menu-section';
+    appTitle.textContent = 'SteamUnlock';
+    menu.append(appTitle);
+    for (const [route, label, iconId, hint] of APP_ITEMS) {
+      menu.append(
+        makeMenuItem({
+          route,
+          label,
+          iconId,
+          hint,
+          action: () => {
+            closeMenu();
+            void reinaNavigate(route);
+          },
+        })
+      );
+    }
+    const restart = doc.getElementById('nav-restart-steam');
+    if (restart && !restart.hidden) {
+      menu.append(
+        makeMenuItem({
+          label: '重启 Steam',
+          iconId: '#i-refresh',
+          hint: '关闭并重新启动 Steam',
+          action: () => {
+            closeMenu();
+            restart.click();
+          },
+        })
+      );
+    }
+    const pluginButtons = [...doc.querySelectorAll('#nav-list .nav-item-plugin')].filter(
+      (source) => source.dataset.plugin !== REINA_PLUGIN_ID
+    );
+    if (pluginButtons.length) {
+      const sep = doc.createElement('div');
+      sep.className = 'reina-menu-sep';
+      menu.append(sep);
+      const pluginTitle = doc.createElement('div');
+      pluginTitle.className = 'reina-menu-section';
+      pluginTitle.textContent = '插件页面';
+      menu.append(pluginTitle);
+      for (const source of pluginButtons) {
+        const label =
+          (source.querySelector('.nav-item-label')?.textContent || '').trim() ||
+          source.dataset.plugin ||
+          '插件';
+        const route = source.dataset.route || '';
+        menu.append(
+          makeMenuItem({
+            route,
+            label,
+            iconId: '#i-puzzle',
+            plugin: true,
+            action: () => {
+              closeMenu();
+              const target = route
+                ? doc.querySelector(`#nav-list .nav-item-plugin[data-route="${route}"]`)
+                : source;
+              target?.click();
+            },
+          })
+        );
+      }
+    }
+    syncMenuActive();
+  }
+
+  function closeMenu() {
+    if (!menuOpen) return;
+    menuOpen = false;
+    if (menu) menu.hidden = true;
+    if (backdrop) backdrop.hidden = true;
+    softwareBtn?.setAttribute('aria-expanded', 'false');
+    if (activeKey === 'software') softwareBtn?.classList.add('is-active');
+    else softwareBtn?.classList.remove('is-active');
+  }
+
+  function openMenu() {
+    if (!menu) return;
+    rebuildMenu();
+    menuOpen = true;
+    menu.hidden = false;
+    backdrop.hidden = false;
+    softwareBtn?.setAttribute('aria-expanded', 'true');
+    softwareBtn?.classList.add('is-active');
+  }
+
+  function toggleMenu() {
+    if (menuOpen) closeMenu();
+    else openMenu();
+  }
+
+  function syncForRoute(path) {
+    if (path === REINA_PLUGIN_ROUTE) setActive(lastGamePlusPage || 'home');
+    else setActive('software');
+  }
+
+  async function openPluginPage(key) {
+    if (!PLUGIN_KEYS.has(key)) return;
+    closeMenu();
+    if (reinaCurrentRoute() !== REINA_PLUGIN_ROUTE) {
+      await reinaNavigate(REINA_PLUGIN_ROUTE);
+    }
+    const target = doc.querySelector(
+      `.page[data-route="${REINA_PLUGIN_ROUTE}"] .rm-rail .rm-nav-btn[data-rm-page="${key}"]`
+    );
+    target?.click();
+    lastGamePlusPage = key;
+    setActive(key);
+  }
+
+  // -- build rail -------------------------------------------------------
+  rail = doc.createElement('nav');
+  rail.className = 'reina-rail';
+  rail.id = 'reina-rail';
+  rail.setAttribute('aria-label', '我的游戏+ 主导航');
+  railNav = doc.createElement('div');
+  railNav.className = 'reina-rail-nav';
+  rail.append(railNav);
+  for (const [key, label, path] of RAIL_ITEMS) {
+    const button = doc.createElement('button');
+    button.type = 'button';
+    button.className = 'reina-rail-btn';
+    button.dataset.reinaKey = key;
+    button.append(reinaGlyph(doc, path));
+    const text = doc.createElement('span');
+    text.textContent = label;
+    button.append(text);
+    button.addEventListener('click', () => void openPluginPage(key));
+    railNav.append(button);
+  }
+  const foot = doc.createElement('div');
+  foot.className = 'reina-rail-foot';
+  softwareBtn = doc.createElement('button');
+  softwareBtn.type = 'button';
+  softwareBtn.className = 'reina-rail-btn';
+  softwareBtn.id = 'reina-software-btn';
+  softwareBtn.setAttribute('aria-haspopup', 'menu');
+  softwareBtn.setAttribute('aria-expanded', 'false');
+  softwareBtn.append(reinaGlyph(doc, SOFTWARE_ICON));
+  const swLabel = doc.createElement('span');
+  swLabel.textContent = '软件';
+  softwareBtn.append(swLabel);
+  softwareBtn.addEventListener('click', () => toggleMenu());
+  foot.append(softwareBtn);
+  rail.append(foot);
+  body.prepend(rail);
+
+  // -- build flyout -----------------------------------------------------
+  backdrop = doc.createElement('div');
+  backdrop.className = 'reina-menu-backdrop';
+  backdrop.hidden = true;
+  backdrop.addEventListener('click', closeMenu);
+  menu = doc.createElement('div');
+  menu.className = 'reina-menu';
+  menu.id = 'reina-software-menu';
+  menu.setAttribute('role', 'menu');
+  menu.setAttribute('aria-label', '软件功能');
+  menu.hidden = true;
+  menu.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      closeMenu();
+      softwareBtn?.focus();
+    }
+  });
+  doc.body.append(backdrop, menu);
+
+  // -- events -----------------------------------------------------------
+  const onGamePlusPage = (event) => {
+    const detail = event.detail || {};
+    const page = String(detail.page || 'home');
+    const from = String(detail.from || 'home');
+    const key = page === 'detail' ? from : page;
+    lastGamePlusPage = PLUGIN_KEYS.has(key) ? key : 'home';
+    if (reinaCurrentRoute() === REINA_PLUGIN_ROUTE) setActive(lastGamePlusPage);
+  };
+  const onPageReady = (event) => {
+    const path = event.detail?.path || '';
+    closeMenu();
+    syncForRoute(path);
+  };
+  const onKeyDown = (event) => {
+    if (event.key === 'Escape' && menuOpen) {
+      closeMenu();
+      softwareBtn?.focus();
+    }
+  };
+  doc.addEventListener('steamunlock-gameplus-page', onGamePlusPage);
+  doc.addEventListener('steamunlock:page-ready', onPageReady);
+  doc.addEventListener('keydown', onKeyDown);
+  cleanups.push(
+    () => doc.removeEventListener('steamunlock-gameplus-page', onGamePlusPage),
+    () => doc.removeEventListener('steamunlock:page-ready', onPageReady),
+    () => doc.removeEventListener('keydown', onKeyDown)
+  );
+
+  setActive('home');
+  syncForRoute(reinaCurrentRoute());
+
+  // -- make the plugin the landing interface ----------------------------
+  const targetHash = '#' + REINA_PLUGIN_ROUTE;
+  const hash = window.location.hash;
+  if (!hash || hash === '#/overview' || hash === '#/plugins') {
+    if (window.__appBooted) window.location.hash = targetHash;
+    else window.history.replaceState(null, '', targetHash);
+  }
+
+  return () => {
+    for (const dispose of cleanups.splice(0)) {
+      try {
+        dispose();
+      } catch {
+        /* cleanup is best effort */
+      }
+    }
+    try {
+      rail?.remove();
+      menu?.remove();
+      backdrop?.remove();
+    } catch {
+      /* ignore */
+    }
+    try {
+      removeStyle?.();
+    } catch {
+      /* ignore */
+    }
+    window.__reinaShell = null;
+  };
+}
+
+
+/*
+ * 「我的游戏+」主题插件页面实现。
+ *
+ * 源码来自第三方插件 wu138di/SteamUnclock-plugin（v3.14.1，插件 id
+ * game-library-plus-reina）。主题插件版只做了这些改动：把侧栏做成全局
+ * Reina 侧栏（见 shell.js / reina-shell.css）、默认进入本页、把原软件页面
+ * 收进「软件」菜单、用后端 ui_state 持久化分类/进度/入库日期，并修正 Lua
+ * 导入在本宿主里的 RC4 模块名。其余功能保持原插件行为。
+ */
+const RM_ID='game-library-plus-reina', RM_PATH='/plugins/game-library-plus-reina/home';
 const RM_TITLES={home:'主页',library:'游戏仓库',search:'额外搜索',trainers:'修改器',saves:'存档',import:'导入',favorites:'收藏夹',stats:'统计',settings:'设置'};
 const rmId=(x)=>{const s=String(x??'').trim();return /^[1-9]\d{0,9}$/.test(s)&&Number(s)<=4294967295?s:''};
 const rmWait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -248,8 +735,11 @@ function rmGlyph(d,name){
  const svg=d.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
  const p=d.createElementNS('http://www.w3.org/2000/svg','path');p.setAttribute('d',paths[name]);p.setAttribute('fill','none');p.setAttribute('stroke','currentColor');p.setAttribute('stroke-width','1.8');p.setAttribute('stroke-linejoin','round');p.setAttribute('stroke-linecap','round');svg.append(p);return svg;
 }
-export default function activate(ctx){
+export default async function activate(ctx){
  const d=ctx.ui.document,w=ctx.ui.window;
+ const reinaStore=await createReinaStore(ctx);
+ ctx.storage=reinaStore;
+ await prepareReinaTheme(ctx);
  const el=(tag,text,className)=>{const x=d.createElement(tag);if(text!==undefined)x.textContent=text;if(className)x.className=className;return x};
  const btn=(label,f,className='rm-control')=>{const x=el('button',label,className);x.type='button';x.addEventListener('click',f);return x};
  const check=(r)=>{if(r===false||r?.ok===false)throw new Error(r?.message||'操作未完成');return r};
@@ -435,6 +925,7 @@ export default function activate(ctx){
      if(disposed)return;
      const seq=++sequence;
      for(const [key,n] of nav){if(key===page||(page==='detail'&&key===detailFrom))n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');}
+     try{w.dispatchEvent(new CustomEvent('steamunlock-gameplus-page',{detail:{page,from:detailFrom}}));}catch{}
      view.replaceChildren();
      const isActive=()=>!disposed&&sequence===seq;
      const api={items:games,activity,summary,dashboardChoice,platforms,makeCover,openGame,launch,go,libraryState,organize,
@@ -629,20 +1120,7 @@ export default function activate(ctx){
    w.setTimeout(()=>{if(disposed||!shell.isConnected)return;void reload();void readPrefs().then(()=>{if(!disposed){if(page!=='settings'&&page!=='detail')paint();void loadSummary();}});},0);
    return dispose;
  }
- ctx.registerPage({path:RM_PATH,title:'我的游戏+',render:mount});
- const hostNav=d.querySelector('#nav-list .nav-item-plugin[data-plugin="'+RM_ID+'"]');
- const gamesNav=d.querySelector('#nav-list .nav-item[data-route="/games"]');
- if(hostNav){
-   hostNav.title='我的游戏+';hostNav.setAttribute('aria-label','我的游戏+');
-   if(gamesNav&&hostNav.parentNode===gamesNav.parentNode)gamesNav.after(hostNav);
- }
- let shortcut;
- const clear=()=>{shortcut?.remove();shortcut=undefined;};
- const off=ctx.ui.onPage('/plugins',body=>{
-   clear();shortcut=btn('打开「我的游戏+」',()=>{w.location.hash='#'+RM_PATH},'btn btn-sm');shortcut.dataset.rmShortcut='1';
-   const toolbar=body.querySelector('.plugins-toolbar');if(toolbar)toolbar.prepend(shortcut);else body.prepend(shortcut);
- });
-const leave=ctx.ui.onPageLeave(path=>{if(path==='/plugins')clear()});
+  ctx.registerPage({path:RM_PATH,title:'我的游戏+',render:mount});
 
 // 宿主的「游戏」页也挂同样的图标：整页每个 .game-card[data-appid] 都补一个，
 // 卡片是复用的，所以用 MutationObserver 盯着网格，只补还没挂过的。
@@ -682,7 +1160,8 @@ const stopHost=()=>{
   if(hostFrame){w.cancelAnimationFrame(hostFrame);hostFrame=0;}
 };
 const leaveHost=ctx.ui.onPageLeave(path=>{if(path==='/games')stopHost();});
-return ()=>{for(const drop of [...mounts])drop();clear();stopHost();platforms.dispose();hostGames?.();leaveHost?.();off?.();leave?.();cleanupStyle?.();};
+const reinaShellCleanup=setupReinaShell(ctx);
+return ()=>{for(const drop of [...mounts])drop();stopHost();platforms.dispose();hostGames?.();leaveHost?.();cleanupStyle?.();reinaShellCleanup?.();};
 }
 
 // Home is intentionally self-contained. All visible game data comes from the host.
