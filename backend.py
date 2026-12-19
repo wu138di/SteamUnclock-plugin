@@ -565,7 +565,7 @@ def _number(value, max_value=2**32-1):
         return n if 0 <= n <= max_value else None
     return None
 
-def _vdf(path, limit):
+def _vdf(path, limit, fold=True):
     with open(path, 'rb') as f:
         data = f.read(limit + 1)
     if len(data) > limit:
@@ -597,7 +597,7 @@ def _vdf(path, limit):
             if text.startswith('"'):
                 text = re.sub(r'\\(["\\])', r'\1', text[1:-1])
             if key is None:
-                key = text.casefold()
+                key = text.casefold() if fold else text
             else:
                 stack[-1][key] = text
                 key = None
@@ -842,7 +842,8 @@ def _local_read(id_, root, active, snapshot):
 
 # ---------------------------------------------------------------- 本地存档
 # 仅确认恢复时回写 userdata；浏览和备份不更改原件，不执行存档里的文件。
-# 目录约定：<Steam>/userdata/<SteamID3>/<AppID>/{remote,ac,...}
+# 存档位置以 <Steam>/userdata/<SteamID3>/<AppID>/remotecache.vdf 为准；
+# 记录里的 root 数字按 ERemoteStorageFileRoot 映射到真实根目录（安装目录、文档、AppData 等）。
 _SAVE_SKIP = frozenset(('config', 'ugc', 'ugcmsgcache', 'ugsmsgcache', 'querycache',
                         'inventorymsgcache', 'gamerecordings', 'screenshots', 'stats',
                         '7', '760'))
@@ -1121,6 +1122,362 @@ def _shrink(raw, width=240, height=320):
         return buffer.getvalue()
     except Exception:
         return None
+
+
+# ------------------------------------------------------------ 存档根路径解析
+# remotecache.vdf 的 "root" 是 ERemoteStorageFileRoot 数字枚举，记录里的键是
+# 相对该根目录的文件路径；根目录并不都在 userdata 里（root 1 是游戏安装目录，
+# 12 是 LocalLow，3/4 是 AppData 等）。这里只读解析配置并映射路径。
+_SAVE_ROOT_LABELS = {
+    '0': 'Steam 云存档 (userdata/remote)',
+    '1': '游戏安装目录',
+    '2': '我的文档',
+    '3': 'AppData\\Local',
+    '4': 'AppData\\Roaming',
+    '5': 'SteamUserBaseStorage（未公开）',
+    '6': '用户主目录 (Mac)',
+    '7': 'Application Support (Mac)',
+    '8': '文稿 (Mac)',
+    '9': '保存的游戏',
+    '10': 'ProgramData',
+    '11': 'Steam Cloud 文档',
+    '12': 'AppData\\LocalLow',
+    '13': '缓存目录 (Mac)',
+    '14': '用户主目录 (Linux)',
+    '15': 'XDG 数据目录 (Linux)',
+    '16': 'XDG 配置目录 (Linux)',
+    '17': 'Android 存储（不支持）',
+    '18': '用户主目录',
+}
+_SAVE_ROOT_UNRESOLVED = frozenset(('5', '17'))
+
+
+def _save_root_label(root_id):
+    return _SAVE_ROOT_LABELS.get(str(root_id), 'Root %s' % root_id)
+
+
+def _expand_env_path(value):
+    if not isinstance(value, str) or not value.strip():
+        return ''
+    return os.path.normpath(os.path.expandvars(value.strip().strip('"')))
+
+
+def _save_documents_dir(profile):
+    if os.name == 'nt':
+        raw = _reg_val(r'Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders', 'Personal')
+        if isinstance(raw, str) and raw.strip():
+            path = _expand_env_path(raw)
+            if os.path.isdir(path):
+                return path
+    for name in ('Documents', 'My Documents'):
+        path = os.path.join(profile, name)
+        if os.path.isdir(path):
+            return path
+    return os.path.join(profile, 'Documents')
+
+
+def _save_env_dirs():
+    profile = _expand_env_path(os.environ.get('USERPROFILE') or os.path.expanduser('~'))
+    local = _expand_env_path(os.environ.get('LOCALAPPDATA') or '')
+    if not local:
+        raw = _reg_val(r'Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders', 'Local AppData') if os.name == 'nt' else None
+        local = _expand_env_path(raw) if isinstance(raw, str) and raw else os.path.join(profile, 'AppData', 'Local')
+    roaming = _expand_env_path(os.environ.get('APPDATA') or '')
+    if not roaming:
+        raw = _reg_val(r'Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders', 'AppData') if os.name == 'nt' else None
+        roaming = _expand_env_path(raw) if isinstance(raw, str) and raw else os.path.join(profile, 'AppData', 'Roaming')
+    docs = _save_documents_dir(profile)
+    clean_local = local.rstrip('\\/')
+    parent = os.path.dirname(clean_local)
+    if os.path.basename(clean_local).casefold() == 'local' and parent:
+        local_low = os.path.join(parent, 'LocalLow')
+    else:
+        local_low = os.path.join(profile, 'AppData', 'LocalLow')
+    program = _expand_env_path(os.environ.get('PROGRAMDATA') or '')
+    if not program:
+        program = os.path.join(os.environ.get('SystemDrive', 'C:') + os.sep, 'ProgramData')
+    return {'profile': profile, 'documents': docs, 'local': local, 'roaming': roaming,
+            'local_low': local_low, 'saved_games': os.path.join(profile, 'Saved Games'),
+            'program_data': program}
+
+
+def _save_env_root_base(root_id, envdirs):
+    if str(root_id) in _SAVE_ROOT_UNRESOLVED:
+        return ''
+    keys = {'2': 'documents', '3': 'local', '4': 'roaming', '6': 'profile', '7': 'roaming',
+            '8': 'documents', '9': 'saved_games', '10': 'program_data', '12': 'local_low',
+            '13': 'local', '14': 'profile', '15': 'local', '16': 'roaming', '18': 'profile'}
+    key = keys.get(str(root_id))
+    return envdirs.get(key, '') if key else ''
+
+
+def _steam_manifest_map(steam_root):
+    """appid -> {'name', 'lib', 'dir'}；跨所有库目录读 appmanifest_*.acf。"""
+    out = {}
+    if not steam_root:
+        return out
+    for base in _steam_library_folders(steam_root):
+        try:
+            with os.scandir(os.path.join(base, 'steamapps')) as it:
+                entries = [e for e in it if e.name.startswith('appmanifest_') and e.name.endswith('.acf')]
+        except OSError:
+            continue
+        for entry in entries[:800]:
+            try:
+                tree = _vdf(entry.path, 512 * 1024).get('appstate', {})
+            except (OSError, ValueError):
+                continue
+            if not isinstance(tree, dict):
+                continue
+            app = tree.get('appid')
+            if not (isinstance(app, str) and re.fullmatch(r'[1-9]\d{0,9}', app) and int(app) <= 4294967295):
+                continue
+            name = tree.get('name')
+            folder = tree.get('installdir')
+            item = {'name': name.strip()[:200] if isinstance(name, str) and name.strip() else '',
+                    'lib': base, 'dir': ''}
+            if isinstance(folder, str) and folder.strip():
+                try:
+                    parts = _safe_rel(folder.strip())
+                    if parts:
+                        item['dir'] = os.path.join(base, 'steamapps', 'common', *parts)
+                except ValueError:
+                    pass
+            out[app] = item
+    return out
+
+
+def _common_game_dirs(steam_root):
+    """所有库的 steamapps/common/* 目录；SteamUnlock 解锁的游戏常没有 appmanifest，用得上。"""
+    dirs = []
+    if not steam_root:
+        return dirs
+    for base in _steam_library_folders(steam_root):
+        common = os.path.join(base, 'steamapps', 'common')
+        try:
+            with os.scandir(common) as it:
+                for entry in it:
+                    if entry.is_dir(follow_symlinks=False) and not _linked(entry.path):
+                        dirs.append(entry.path)
+        except OSError:
+            continue
+    return dirs[:600]
+
+
+def _steam_user_names(root):
+    """SteamID3 -> {'account': 登录名, 'persona': 昵称}。"""
+    out = {}
+    if not root:
+        return out
+    try:
+        users = _vdf(os.path.join(root, 'config', 'loginusers.vdf'), 2 * 1024**2).get('users', {})
+    except (OSError, ValueError):
+        return out
+    if isinstance(users, dict):
+        for steam64, row in users.items():
+            if not re.fullmatch(r'[0-9]{17}', steam64) or not isinstance(row, dict):
+                continue
+            uid = int(steam64) - _STEAM64_BASE
+            if 1 <= uid <= 2**32 - 1:
+                out[str(uid)] = {
+                    'account': str(row.get('accountname') or '').strip()[:60],
+                    'persona': str(row.get('personaname') or '').strip()[:60],
+                }
+    return out
+
+
+def _save_rel_parts(value):
+    text = str(value or '').replace('\\', '/').strip().lstrip('/')
+    parts = _safe_rel(text)
+    if not parts:
+        raise ValueError('非法存档路径')
+    return parts
+
+
+def _remote_cache_entries(path, app):
+    """读 remotecache.vdf；保留文件路径大小写。读不到返回 None。"""
+    try:
+        tree = _vdf(path, 4 * 1024**2, fold=False)
+    except (OSError, ValueError):
+        return None
+    inner = None
+    for key, value in tree.items():
+        if isinstance(value, dict) and (inner is None or str(key).casefold() == str(app).casefold()):
+            inner = value
+            if str(key).casefold() == str(app).casefold():
+                break
+    if not isinstance(inner, dict):
+        return None
+    rows = []
+    for rel, meta in inner.items():
+        if not isinstance(meta, dict):
+            continue
+        low = {str(k).casefold(): v for k, v in meta.items()}
+        rid = str(low.get('root') or '').strip()
+        if not re.fullmatch(r'[0-9]{1,2}', rid):
+            continue
+        rows.append({'rel': str(rel), 'root': str(int(rid))})
+    return rows
+
+
+def _resolve_game_install(app, rels, manifests, common_dirs):
+    """root 1：优先 appmanifest 的 installdir；没有清单时在 common 目录里按记录路径匹配。"""
+    def hits_in(folder):
+        hits = 0
+        for rel, parts in rels[:12]:
+            try:
+                if os.path.isfile(os.path.join(folder, *parts)):
+                    hits += 1
+            except OSError:
+                pass
+        return hits
+
+    info = manifests.get(str(app)) or {}
+    guess = info.get('dir') or ''
+    if guess and os.path.isdir(guess):
+        if hits_in(guess) or not rels:
+            return guess
+    best, score = '', 0
+    for folder in common_dirs:
+        count = hits_in(folder)
+        if count > score:
+            score, best = count, folder
+            if score >= min(len(rels), 12):
+                break
+    if best and score:
+        return best
+    if guess and os.path.isdir(guess):
+        return guess
+    return ''
+
+
+def _resolve_cloud_docs(account, app, rels, steam, users, names):
+    """root 11：文档\\Steam Cloud\\<Steam账号>\\<游戏名>\\；按实际存在的候选目录命中。"""
+    envdirs = _save_env_dirs()
+    base = os.path.join(envdirs['documents'], 'Steam Cloud')
+    info = users.get(str(account)) or {}
+    uname = str(info.get('account') or info.get('persona') or account)
+
+    def clean(value, fallback):
+        text = re.sub(r'[\\/:*?"<>|]', '_', str(value or '')).strip()[:100]
+        return text or str(fallback)
+
+    gname = ''
+    try:
+        gname = str(names.get(int(app)) or '')
+    except (TypeError, ValueError):
+        gname = ''
+    candidates = [os.path.join(base, clean(uname, account), clean(gname, app)),
+                  os.path.join(base, clean(uname, account)), base]
+    if rels:
+        for cand in candidates:
+            for rel, parts in rels[:12]:
+                try:
+                    if os.path.isfile(os.path.join(cand, *parts)):
+                        return cand
+                except OSError:
+                    continue
+    return candidates[0]
+
+
+def _save_plan(userdata, steam, account, app, manifests=None, common_dirs=None, users=None, names=None):
+    """按一个账号+AppID 的 remotecache.vdf 生成存档清单（只统计本地真实存在的文件）。"""
+    if manifests is None:
+        manifests = _steam_manifest_map(steam) if steam else {}
+    if common_dirs is None:
+        common_dirs = _common_game_dirs(steam) if steam else []
+    if users is None:
+        users = _steam_user_names(steam) if steam else {}
+    if names is None:
+        names = _appinfo_names(os.path.join(steam, 'appcache', 'appinfo.vdf')) if steam else {}
+        for key, item in manifests.items():
+            if item.get('name') and int(key) not in names:
+                names[int(key)] = item['name']
+    envdirs = _save_env_dirs()
+    app_dir = os.path.join(userdata, str(account), str(app))
+    plan = {'account': str(account), 'app': str(app), 'app_dir': app_dir,
+            'has_cache': False, 'roots': {}, 'files': 0, 'bytes': 0, 'updated': 0, 'missing': 0}
+    cache_path = os.path.join(app_dir, 'remotecache.vdf')
+    entries = None
+    if os.path.isfile(cache_path) and not _linked(cache_path):
+        entries = _remote_cache_entries(cache_path, app)
+    if entries is not None:
+        plan['has_cache'] = True
+    by_root = {}
+    seen = set()
+    for row in entries or []:
+        try:
+            parts = _save_rel_parts(row['rel'])
+        except ValueError:
+            continue
+        rel = '/'.join(parts)
+        dedupe = (row['root'], rel.casefold())
+        if dedupe in seen:
+            continue
+        seen.add(dedupe)
+        by_root.setdefault(row['root'], []).append((rel, parts))
+
+    # root 0 的根目录就是 userdata/<账号>/<AppID>/remote；
+    # 直接扫描该目录：既包含 remotecache 里登记的文件，也包含尚未登记的本地文件。
+    tracked0 = {rel.casefold() for rel, _ in by_root.get('0', [])}
+    remote = os.path.join(app_dir, 'remote')
+    files0 = {}
+    if os.path.isdir(remote) and not _linked(remote):
+        for full, info in _save_files(remote):
+            try:
+                parts = _save_rel_parts(os.path.relpath(full, remote).replace(os.sep, '/'))
+            except ValueError:
+                continue
+            rel = '/'.join(parts)
+            files0[rel.casefold()] = {'rel': rel, 'parts': parts, 'full': full,
+                                      'size': int(info.st_size), 'mtime': int(info.st_mtime),
+                                      'tracked': rel.casefold() in tracked0}
+    if files0:
+        files = sorted(files0.values(), key=lambda f: f['rel'].casefold())
+        plan['roots']['0'] = {'id': '0', 'key': 'r0', 'label': _save_root_label('0'),
+                              'base': remote, 'resolved': True, 'files': files,
+                              'missing': sum(1 for key in tracked0 if key not in files0)}
+
+    for rid, rows in by_root.items():
+        if rid == '0':
+            continue
+        rels = [(rel, parts) for rel, parts in rows]
+        if rid == '1':
+            base = _resolve_game_install(app, rels, manifests, common_dirs)
+        elif rid == '11':
+            base = _resolve_cloud_docs(account, app, rels, steam, users, names)
+        else:
+            base = _save_env_root_base(rid, envdirs)
+        files, missing = [], 0
+        if not base:
+            missing = len(rels)
+        else:
+            for rel, parts in rels:
+                try:
+                    full = _inside(base, *parts)
+                except ValueError:
+                    missing += 1
+                    continue
+                try:
+                    if _linked(full) or not os.path.isfile(full):
+                        missing += 1
+                        continue
+                    info = os.stat(full, follow_symlinks=False)
+                except OSError:
+                    missing += 1
+                    continue
+                files.append({'rel': rel, 'parts': parts, 'full': full,
+                              'size': int(info.st_size), 'mtime': int(info.st_mtime), 'tracked': True})
+        if files:
+            files.sort(key=lambda f: f['rel'].casefold())
+            plan['roots'][rid] = {'id': rid, 'key': 'r' + rid, 'label': _save_root_label(rid),
+                                  'base': base, 'resolved': True, 'files': files, 'missing': missing}
+    plan['files'] = sum(len(r['files']) for r in plan['roots'].values())
+    plan['bytes'] = sum(f['size'] for r in plan['roots'].values() for f in r['files'])
+    plan['updated'] = max([f['mtime'] for r in plan['roots'].values() for f in r['files']] or [0])
+    plan['missing'] = sum(r['missing'] for r in plan['roots'].values())
+    return plan
+
 
 
 LINKS = {'store': 'https://store.steampowered.com/app/{id}/',
@@ -2710,6 +3067,7 @@ def activate(ctx):
         return {'status':'missing', 'name':''}
 
     # ------------------------------------------------------------ 本地存档
+    # 存档位置以各账号 userdata/<AppID>/remotecache.vdf 为准，按 root 类型解析真实根目录。
     from functools import wraps
     save_lock = threading.RLock()
 
@@ -2739,21 +3097,6 @@ def activate(ctx):
     def save_backup_dir():
         return ctx.storage.get('saves_backup_dir') or default_backup_dir()
 
-    def game_dir(account, value, allow_missing=False):
-        root = save_root()
-        if not root or not os.path.isdir(root):
-            raise ValueError('还没有找到 Steam 的 userdata 目录，请先在「存档 → 设置」里指定。')
-        acc = str(account)
-        id_ = appid(value)
-        if not re.fullmatch(r'[0-9]{1,12}', acc):
-            raise ValueError('SteamID 无效。')
-        path = _inside(root, acc, id_)
-        if not os.path.isdir(os.path.dirname(path)):
-            raise ValueError('找不到这个账号的 userdata 目录，请核对账号和存档设置。')
-        if not os.path.isdir(path) and (not allow_missing or os.path.lexists(path)):
-            raise ValueError('这个账号下没有该游戏的存档目录。')
-        return path
-
     def disk_of(path):
         try:
             import shutil as _shutil
@@ -2774,15 +3117,42 @@ def activate(ctx):
                 'savedBackup': str(ctx.storage.get('saves_backup_dir') or ''),
                 'disk': disk_of(root or (os.environ.get('SystemDrive', 'C:') + os.sep))}
 
+    def save_context(account, value, require_dir=True):
+        prefs = save_prefs()
+        if not prefs['exists']:
+            raise ValueError('还没有找到 Steam 的 userdata 目录，请先在「存档 → 设置」里指定。')
+        steam, userdata = prefs['steamRoot'], prefs['root']
+        acc, app = str(account), appid(value)
+        if not re.fullmatch(r'[0-9]{1,12}', acc):
+            raise ValueError('SteamID 无效。')
+        app_dir = _inside(userdata, acc, app)
+        if require_dir and not os.path.isdir(app_dir):
+            raise ValueError('这个账号下没有该游戏的存档目录。')
+        users = _steam_user_names(steam)
+        names = _appinfo_names(os.path.join(steam, 'appcache', 'appinfo.vdf')) if steam else {}
+        manifests = _steam_manifest_map(steam) if steam else {}
+        for key, item in manifests.items():
+            if item.get('name') and int(key) not in names:
+                names[int(key)] = item['name']
+        common = _common_game_dirs(steam) if steam else []
+        plan = _save_plan(userdata, steam, acc, app, manifests, common, users, names)
+        return {'prefs': prefs, 'steam': steam, 'userdata': userdata, 'account': acc, 'app': app,
+                'app_dir': app_dir, 'users': users, 'names': names, 'manifests': manifests,
+                'common': common, 'plan': plan}
+
     def save_state(only_app=''):
         focus = appid(only_app) if only_app else ''
         prefs = save_prefs()
         steam, root = prefs['steamRoot'], prefs['root']
         if not prefs['exists']:
             return dict(prefs, status='missing_root', message='请在「存档 → 设置」中指定 Steam 的 userdata 目录。')
-        users = _login_users(steam)
+        users = _steam_user_names(steam) if steam else {}
         names = _appinfo_names(os.path.join(steam, 'appcache', 'appinfo.vdf')) if steam else {}
-        manifest = _manifest_names(steam) if steam else {}
+        manifests = _steam_manifest_map(steam) if steam else {}
+        for key, item in manifests.items():
+            if item.get('name') and int(key) not in names:
+                names[int(key)] = item['name']
+        common = _common_game_dirs(steam) if steam else []
         accounts, rows = [], []
         try:
             with os.scandir(root) as it:
@@ -2792,7 +3162,9 @@ def activate(ctx):
         for folder in sorted(folders, key=lambda e: e.name):
             if not re.fullmatch(r'[0-9]{1,12}', folder.name):
                 continue
-            account = {'id': folder.name, 'label': users.get(folder.name) or ('SteamID ' + folder.name),
+            user = users.get(folder.name) or {}
+            account = {'id': folder.name,
+                       'label': user.get('persona') or user.get('account') or ('SteamID ' + folder.name),
                        'games': 0, 'bytes': 0}
             try:
                 with os.scandir(folder.path) as it:
@@ -2805,14 +3177,16 @@ def activate(ctx):
                 if (sub.name in _SAVE_SKIP or not re.fullmatch(r'[1-9][0-9]{0,9}', sub.name)
                         or int(sub.name) > 4294967295):
                     continue
-                files, size, updated = _measure(sub.path)
-                if not files:
+                plan = _save_plan(root, steam, folder.name, sub.name, manifests, common, users, names)
+                if not plan['files']:
                     continue
+                root_ids = sorted(plan['roots'], key=lambda x: int(x))
                 account['games'] += 1
-                account['bytes'] += size
+                account['bytes'] += plan['bytes']
                 rows.append({'id': sub.name, 'account': folder.name, 'label': account['label'],
-                             'name': names.get(int(sub.name)) or manifest.get(sub.name) or '',
-                             'files': files, 'bytes': size, 'updated': updated})
+                             'name': names.get(int(sub.name)) or (manifests.get(sub.name) or {}).get('name') or '',
+                             'files': plan['files'], 'bytes': plan['bytes'], 'updated': plan['updated'],
+                             'rootIds': root_ids})
             accounts.append(account)
         # 重名账号显示数字 ID，登录名留在本地配置里。
         counts = {}
@@ -2829,18 +3203,22 @@ def activate(ctx):
         games = {}
         for row in rows:
             card = games.setdefault(row['id'], {'id': row['id'], 'name': row['name'],
-                                               'files': 0, 'bytes': 0, 'updated': 0, 'accounts': []})
+                                               'files': 0, 'bytes': 0, 'updated': 0, 'accounts': [],
+                                               'rootIds': set()})
             if not card['name'] and row['name']:
                 card['name'] = row['name']
             card['files'] += row['files']
             card['bytes'] += row['bytes']
             card['updated'] = max(card['updated'], row['updated'])
+            card['rootIds'].update(row['rootIds'])
             card['accounts'].append({'id': row['account'], 'label': row['label'],
                                      'files': row['files'], 'bytes': row['bytes'],
-                                     'updated': row['updated']})
+                                     'updated': row['updated'], 'rootIds': row['rootIds']})
         ordered = sorted(games.values(), key=lambda r: (-r['updated'], r['id']))
         for card in ordered:
             card['name'] = card['name'] or ('AppID ' + card['id'])
+            card['roots'] = [_save_root_label(rid) for rid in sorted(card['rootIds'], key=lambda x: int(x))]
+            card.pop('rootIds', None)
             card['accounts'].sort(key=lambda a: -a['updated'])
         return {**prefs, 'accounts': accounts,
                 'games': ordered, 'total': len(ordered),
@@ -2848,37 +3226,66 @@ def activate(ctx):
                 'bytes': sum(c['bytes'] for c in ordered)}
 
     def save_list(account, value, rel=''):
-        base = game_dir(account, value)
+        info = save_context(account, value)
+        plan = info['plan']
         parts = _safe_rel(rel)
-        target = _inside(base, *parts)
-        if not os.path.isdir(target):
-            raise ValueError('目录不存在。')
-        rows = []
-        try:
-            with os.scandir(target) as it:
-                entries = list(it)
-        except OSError as error:
-            raise ValueError('读不到目录：%s' % error)
-        for entry in entries:
-            try:
-                if _linked(entry.path):
+        root_list = [{'key': r['key'], 'id': r['id'], 'label': r['label'], 'base': r['base']}
+                     for rid, r in sorted(plan['roots'].items(), key=lambda kv: int(kv[0])) if r['files']]
+        if not parts:
+            rows = []
+            for rid, r in sorted(plan['roots'].items(), key=lambda kv: int(kv[0])):
+                if not r['files']:
                     continue
-                is_dir = entry.is_dir(follow_symlinks=False)
-                stat = entry.stat(follow_symlinks=False)
-            except OSError:
+                rows.append({'name': r['label'] + ' · root ' + rid, 'dir': True, 'root': True,
+                             'rel': r['key'], 'key': r['key'], 'size': 0,
+                             'mtime': max(f['mtime'] for f in r['files']),
+                             'files': len(r['files']), 'bytes': sum(f['size'] for f in r['files']),
+                             'missing': r['missing'], 'path': r['base'], 'resolved': r['resolved']})
+            if not rows:
+                raise ValueError('没有找到这个游戏的存档文件。')
+            return {'status': 'ok', 'account': info['account'], 'appid': info['app'], 'rel': '',
+                    'path': '', 'parent': '', 'entries': rows, 'files': plan['files'],
+                    'hint': '按 remotecache.vdf 的 root 类型解析出 %d 个存档位置，共 %d 个文件。' % (len(rows), plan['files']),
+                    'roots': root_list}
+        root_key = parts[0]
+        rid = root_key[1:] if re.fullmatch(r'r[0-9]{1,2}', root_key) else ''
+        root = plan['roots'].get(rid) if rid else None
+        if not root or not root['files']:
+            raise ValueError('存档位置不存在。')
+        rest = parts[1:]
+        rest_fold = [p.casefold() for p in rest]
+        dirs, file_rows = {}, []
+        for f in root['files']:
+            rel_parts = f['parts']
+            if len(rel_parts) <= len(rest):
                 continue
-            row = {'name': entry.name, 'dir': is_dir, 'size': 0 if is_dir else stat.st_size,
-                   'mtime': int(stat.st_mtime), 'files': 0, 'bytes': 0}
-            if is_dir:
-                count, size, _when = _measure(entry.path)
-                row['files'] = count
-                row['bytes'] = size
-            rows.append(row)
-        rows.sort(key=lambda r: (not r['dir'], r['name'].lower()))
-        return {'status': 'ok', 'account': str(account), 'appid': appid(value),
-                'rel': '/'.join(parts), 'path': target,
-                'parent': '/'.join(parts[:-1]) if parts else '',
-                'entries': rows, 'files': sum(r['files'] or (0 if r['dir'] else 1) for r in rows)}
+            if rest and [p.casefold() for p in rel_parts[:len(rest)]] != rest_fold:
+                continue
+            name = rel_parts[len(rest)]
+            if len(rel_parts) == len(rest) + 1:
+                file_rows.append({'name': name, 'dir': False, 'size': f['size'], 'mtime': f['mtime'],
+                                  'files': 0, 'bytes': 0,
+                                  'rel': root_key + '/' + '/'.join(rel_parts)})
+            else:
+                key = name.casefold()
+                row = dirs.get(key)
+                if row is None:
+                    row = {'name': name, 'dir': True, 'size': 0, 'mtime': 0, 'files': 0, 'bytes': 0,
+                           'rel': root_key + '/' + '/'.join(rel_parts[:len(rest) + 1])}
+                    dirs[key] = row
+                row['files'] += 1
+                row['bytes'] += f['size']
+                row['mtime'] = max(row['mtime'], f['mtime'])
+        if rest and not dirs and not file_rows:
+            raise ValueError('目录不存在。')
+        entries = sorted(list(dirs.values()) + file_rows, key=lambda x: (not x['dir'], x['name'].lower()))
+        target = os.path.join(root['base'], *rest) if rest else root['base']
+        parent = root_key if len(rest) <= 1 else root_key + '/' + '/'.join(rest[:-1])
+        return {'status': 'ok', 'account': info['account'], 'appid': info['app'], 'rel': '/'.join(parts),
+                'path': target, 'parent': parent, 'entries': entries,
+                'files': sum(e['files'] if e['dir'] else 1 for e in entries),
+                'root': {'key': root['key'], 'id': root['id'], 'label': root['label'], 'base': root['base']},
+                'roots': root_list}
 
     def save_cover(value):
         id_ = appid(value)
@@ -2948,24 +3355,32 @@ def activate(ctx):
         if not steam:
             return ''
         names = _appinfo_names(os.path.join(steam, 'appcache', 'appinfo.vdf'))
-        return names.get(int(app)) or _manifest_names(steam).get(app, '')
+        if names.get(int(app)):
+            return names[int(app)]
+        return (_steam_manifest_map(steam).get(str(app)) or {}).get('name', '')
 
-    def snapshot_files(base):
+    def snapshot_plan(plan):
         files, total = [], 0
-        for full, info in _save_files(base, strict=True):
-            total += info.st_size
-            if info.st_size > _SAVE_RESTORE_LIMIT or total > _SAVE_RESTORE_LIMIT * 2:
-                raise ValueError('超出可恢复范围（单文件 2 GB，合计 4 GB），请手动备份。')
-            rel = os.path.relpath(full, base).replace(os.sep, '/')
-            _safe_rel(rel)
-            files.append((full, rel, info))
+        for rid in sorted(plan['roots'], key=lambda x: int(x)):
+            root = plan['roots'][rid]
+            for f in root['files']:
+                full = _inside(root['base'], *f['parts'])
+                if _linked(full) or not os.path.isfile(full):
+                    raise ValueError('存档文件在读取过程中发生变化，请重试。')
+                info = os.stat(full, follow_symlinks=False)
+                if info.st_size > _SAVE_RESTORE_LIMIT or total + info.st_size > _SAVE_RESTORE_LIMIT * 2:
+                    raise ValueError('超出可恢复范围（单文件 2 GB，合计 4 GB），请手动备份。')
+                total += info.st_size
+                files.append((full, root['key'] + '/' + f['rel'], info))
         return files, total
 
-    def write_backup(files, account, app, label, suffix=''):
+    def write_backup(files, account, app, label, suffix='', extra=None):
         import tempfile
         out = checked_backup_dir(create=True)
         stem = '%s_%s_%s%s' % (app, account, time.strftime('%Y%m%d-%H%M%S'), suffix)
-        meta = {'appid': app, 'account': str(account), 'name': label[:120], 'created': int(time.time())}
+        meta = {'appid': app, 'account': str(account), 'name': label[:120], 'created': int(time.time()), 'format': 2}
+        if isinstance(extra, dict):
+            meta.update(extra)
         fd, tmp = tempfile.mkstemp(prefix='.reina-', suffix='.tmp', dir=out)
         os.close(fd)
         try:
@@ -2993,20 +3408,25 @@ def activate(ctx):
     @serialized
     def save_backup(account, value, force=False):
         app = appid(value)
-        files, total = snapshot_files(game_dir(account, app))
+        info = save_context(account, app)
+        plan = info['plan']
+        files, total = snapshot_plan(plan)
         if not files:
-            return {'status': 'empty', 'message': '这个游戏在本地没有可备份的文件。'}
+            return {'status': 'empty', 'message': '这个游戏在本地没有可备份的存档文件。'}
         if total > _SAVE_BACKUP_LIMIT and not force:
             return {'status': 'too_large', 'bytes': total,
                     'message': '存档有 %.0f MiB，备份需要较长时间。' % (total / 1048576.0)}
-        name, path = write_backup(files, account, app, backup_label(app))
+        roots_meta = {r['key']: {'id': r['id'], 'label': r['label']} for r in plan['roots'].values()}
+        name, path = write_backup(files, account, app, backup_label(app), '', {'roots': roots_meta})
         return {'status': 'ok', 'file': name, 'files': len(files),
-                'bytes': os.path.getsize(path), 'raw': total, 'dir': os.path.dirname(path)}
+                'bytes': os.path.getsize(path), 'raw': total, 'dir': os.path.dirname(path),
+                'roots': [r['label'] + ' · root ' + r['id'] for r in plan['roots'].values()]}
 
     def save_backups():
         out = checked_backup_dir()
         steam = _steam_root()
         names = _appinfo_names(os.path.join(steam, 'appcache', 'appinfo.vdf')) if steam else {}
+        manifests = _steam_manifest_map(steam) if steam else {}
         rows = []
         try:
             with os.scandir(out) as it:
@@ -3020,69 +3440,44 @@ def activate(ctx):
                 info = entry.stat()
             except OSError:
                 continue
-            label = ''
+            label, fmt = '', 1
             try:
                 with zipfile.ZipFile(entry.path) as archive:
                     meta = json.loads(archive.comment.decode('utf-8'))
                     if isinstance(meta, dict):
                         label = str(meta.get('name') or '')[:120]
+                        fmt = 2 if str(meta.get('format')) == '2' else 1
             except (OSError, ValueError, RecursionError, zipfile.BadZipFile):
                 pass
+            fallback_name = (manifests.get(match[1]) or {}).get('name') or ''
             rows.append({'name': entry.name, 'appid': match[1], 'account': match[2],
-                         'stamp': match[3], 'safety': bool(match[4]),
+                         'stamp': match[3], 'safety': bool(match[4]), 'format': fmt,
                          'bytes': info.st_size, 'mtime': info.st_mtime,
-                         'game': label or names.get(int(match[1])) or ('AppID ' + match[1])})
+                         'game': label or names.get(int(match[1])) or fallback_name or ('AppID ' + match[1])})
         rows.sort(key=lambda row: (row['mtime'], row['name']), reverse=True)
         return {'status': 'ok', 'dir': out, 'items': rows, 'missing': not os.path.isdir(out),
                 'bytes': sum(r['bytes'] for r in rows), 'total': len(rows), 'disk': disk_of(out)}
 
-    def stage_backup(archive, stage, base, app, account):
-        try:
-            meta = json.loads(archive.comment.decode('utf-8'))
-        except (ValueError, RecursionError):
-            raise ValueError('缺少有效的存档备份信息。')
-        if (not isinstance(meta, dict) or str(meta.get('appid')) != app
-                or str(meta.get('account')) != account):
-            raise ValueError('备份中的账号或 AppID 与文件名不符。')
-        members, seen, total = [], set(), 0
-        for info in archive.infolist():
-            if info.is_dir():
-                continue
-            parts = _safe_rel(info.filename)
-            target = _inside(base, *parts)
-            key = os.path.normcase(target)
-            if (not parts or key in seen or (info.external_attr >> 16) & 0o170000 == 0o120000
-                    or (os.path.exists(target) and not os.path.isfile(target))):
-                raise ValueError('备份包含重复或无效的文件路径。')
-            seen.add(key)
-            total += info.file_size
-            if (len(seen) > _SAVE_WALK_LIMIT or info.file_size > _SAVE_RESTORE_LIMIT
-                    or total > _SAVE_RESTORE_LIMIT * 2):
-                raise ValueError('备份解压后超出限制，已停止。')
-            # 先完整读取、校验 CRC 到同卷暂存区，坏包绝不截断现有存档。
-            tmp = os.path.join(stage, str(len(members)))
-            with archive.open(info) as source, open(tmp, 'xb') as sink:
-                while True:
-                    chunk = source.read(256 * 1024)
-                    if not chunk:
-                        break
-                    sink.write(chunk)
-                if sink.tell() != info.file_size:
-                    raise ValueError('备份文件大小不符。')
-            members.append((tmp, parts))
-        if not members:
-            raise ValueError('备份是空的。')
-        return members, str(meta.get('name') or '')
-
-    def commit_restore(base, members, safety):
+    def commit_restore(members, safety):
         undo, created = [], []
         try:
-            for tmp, parts in members:
+            for tmp, base, parts in members:
                 target = _inside(base, *parts)
+                # 目标上级目录可能不存在（例如尚未生成 remote 目录），从最近的已存在祖先开始逐级创建。
+                folder = os.path.abspath(base)
+                chain = []
+                while folder and not os.path.isdir(folder):
+                    chain.append(folder)
+                    parent = os.path.dirname(folder)
+                    if parent == folder:
+                        break
+                    folder = parent
+                for path in reversed(chain):
+                    os.mkdir(path)
+                    created.append(path)
                 folder = base
-                for part in [''] + parts[:-1]:
-                    if part:
-                        folder = os.path.join(folder, part)
+                for part in parts[:-1]:
+                    folder = os.path.join(folder, part)
                     if not os.path.isdir(folder):
                         os.mkdir(folder)
                         created.append(folder)
@@ -3118,22 +3513,139 @@ def activate(ctx):
         path, app, account = backup_path(file)
         if app in _SAVE_SKIP:
             raise ValueError('截图与公共配置目录不参与存档恢复。')
-        base = game_dir(account, app, allow_missing=True)
-        safety = ''
-        with tempfile.TemporaryDirectory(dir=os.path.dirname(base), prefix='.reina-restore-') as stage:
-            try:
-                with zipfile.ZipFile(path) as archive:
-                    members, label = stage_backup(archive, stage, base, app, account)
-            except (zipfile.BadZipFile, RuntimeError, EOFError) as error:
-                raise ValueError('备份文件已损坏或格式不支持。') from error
-            # 已有进度必须先成功备份，再替换；保留不在备份中的其他文件。
-            if os.path.isdir(base):
-                files, _ = snapshot_files(base)
-                if files:
-                    safety, _ = write_backup(files, account, app, label, '_pre')
-            commit_restore(base, members, safety)
-        return {'status': 'ok', 'restored': len(members), 'safety': safety,
-                'target': base, 'files': len(members)}
+        info = save_context(account, app, require_dir=False)
+        plan = info['plan']
+        envdirs = _save_env_dirs()
+        skipped = 0
+        try:
+            with zipfile.ZipFile(path) as archive:
+                try:
+                    meta = json.loads(archive.comment.decode('utf-8'))
+                except (ValueError, RecursionError):
+                    raise ValueError('缺少有效的存档备份信息。')
+                if (not isinstance(meta, dict) or str(meta.get('appid')) != app
+                        or str(meta.get('account')) != account):
+                    raise ValueError('备份中的账号或 AppID 与文件名不符。')
+                fmt = 2 if str(meta.get('format')) == '2' else 1
+                items, seen, total = [], set(), 0
+                for entry in archive.infolist():
+                    if entry.is_dir():
+                        continue
+                    name = entry.filename
+                    if fmt == 2:
+                        match = re.fullmatch(r'r([0-9]{1,2})/(.+)', name)
+                        if not match:
+                            raise ValueError('备份包含无效的存档路径。')
+                        rid = str(int(match.group(1)))
+                        if rid not in _SAVE_ROOT_LABELS:
+                            raise ValueError('备份包含不支持的存档位置（root %s）。' % rid)
+                        try:
+                            parts = _save_rel_parts(match.group(2))
+                        except ValueError:
+                            raise ValueError('备份包含无效的存档路径。')
+                    else:
+                        # 旧版备份直接打包了整个 userdata/<账号>/<AppID>；
+                        # 只把 remote/ 下的文件按 root 0 还原，跳过 remotecache.vdf 与 ac 缓存。
+                        norm = name.replace('\\', '/')
+                        if norm.casefold().startswith('remote/'):
+                            try:
+                                parts = _save_rel_parts(norm.split('/', 1)[1])
+                            except ValueError:
+                                raise ValueError('备份包含无效的存档路径。')
+                            rid = '0'
+                        else:
+                            skipped += 1
+                            continue
+                    key = (rid, '/'.join(parts).casefold())
+                    if key in seen or (entry.external_attr >> 16) & 0o170000 == 0o120000:
+                        raise ValueError('备份包含重复或无效的文件路径。')
+                    seen.add(key)
+                    total += entry.file_size
+                    if (len(seen) > _SAVE_WALK_LIMIT or entry.file_size > _SAVE_RESTORE_LIMIT
+                            or total > _SAVE_RESTORE_LIMIT * 2):
+                        raise ValueError('备份解压后超出限制，已停止。')
+                    items.append((entry, rid, parts))
+                if not items:
+                    raise ValueError('旧版备份中没有可还原的云存档文件（已跳过配置与缓存）。'
+                                     if fmt == 1 else '备份是空的。')
+                by_rid = {}
+                for _, rid, parts in items:
+                    by_rid.setdefault(rid, []).append(('/'.join(parts), parts))
+                bases = {}
+                for rid, rels in by_rid.items():
+                    if rid == '0':
+                        base = os.path.join(info['app_dir'], 'remote')
+                    elif plan['roots'].get(rid, {}).get('base'):
+                        base = plan['roots'][rid]['base']
+                    elif rid == '1':
+                        base = _resolve_game_install(app, rels, info['manifests'], info['common'])
+                    elif rid == '11':
+                        base = _resolve_cloud_docs(account, app, rels, info['steam'], info['users'], info['names'])
+                    else:
+                        base = _save_env_root_base(rid, envdirs)
+                    if not base:
+                        raise ValueError('无法确定 root %s（%s）对应的根目录：游戏可能未安装，或该位置不受支持。'
+                                         % (rid, _save_root_label(rid)))
+                    bases[rid] = base
+                targets = []
+                for entry, rid, parts in items:
+                    base = bases[rid]
+                    try:
+                        target = _inside(base, *parts)
+                    except ValueError as error:
+                        raise ValueError('备份路径无效：%s' % error)
+                    if os.path.exists(target) and not os.path.isfile(target):
+                        raise ValueError('目标位置已被目录占用，无法还原。')
+                    targets.append((entry, rid, parts, target))
+                stage_dirs, stage_cache, staged = [], {}, []
+                try:
+                    for entry, rid, parts, target in targets:
+                        drive = os.path.splitdrive(os.path.abspath(target))[0].casefold()
+                        if drive not in stage_cache:
+                            folder = os.path.dirname(os.path.abspath(target))
+                            while folder and not os.path.isdir(folder):
+                                parent = os.path.dirname(folder)
+                                if parent == folder:
+                                    break
+                                folder = parent
+                            if not folder or not os.path.isdir(folder):
+                                raise ValueError('找不到可写入的暂存目录。')
+                            try:
+                                tmpdir = tempfile.mkdtemp(prefix='.reina-restore-', dir=folder)
+                            except OSError as error:
+                                raise ValueError('无法写入目标目录：%s' % error)
+                            stage_dirs.append(tmpdir)
+                            stage_cache[drive] = tmpdir
+                        tmp = os.path.join(stage_cache[drive], str(len(staged)))
+                        with archive.open(entry) as source, open(tmp, 'xb') as sink:
+                            while True:
+                                chunk = source.read(256 * 1024)
+                                if not chunk:
+                                    break
+                                sink.write(chunk)
+                            if sink.tell() != entry.file_size:
+                                raise ValueError('备份文件大小不符。')
+                        staged.append((tmp, bases[rid], parts))
+                    safety = ''
+                    if plan['files']:
+                        current, _ = snapshot_plan(plan)
+                        if current:
+                            roots_meta = {r['key']: {'id': r['id'], 'label': r['label']}
+                                          for r in plan['roots'].values()}
+                            label = str(meta.get('name') or '') or backup_label(app)
+                            safety, _ = write_backup(current, account, app, label, '_pre', {'roots': roots_meta})
+                    commit_restore(staged, safety)
+                finally:
+                    for tmpdir in stage_dirs:
+                        shutil.rmtree(tmpdir, ignore_errors=True)
+                result = {'status': 'ok', 'restored': len(staged), 'safety': safety,
+                          'target': bases[next(iter(bases))] if len(bases) == 1 else info['app_dir'],
+                          'targets': sorted(set(bases.values())), 'files': len(staged)}
+                if skipped:
+                    result['skipped'] = skipped
+                return result
+        except (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError, EOFError) as error:
+            raise ValueError('备份文件已损坏或格式不支持。') from error
 
     @serialized
     def save_delete(file):
@@ -3166,8 +3678,17 @@ def activate(ctx):
         return {'status': 'ok', 'path': root}
 
     def save_open(account, value, rel=''):
-        base = game_dir(account, value)
-        target = _inside(base, *_safe_rel(rel))
+        info = save_context(account, value)
+        parts = _safe_rel(rel)
+        if not parts:
+            target = info['app_dir']
+        else:
+            root_key = parts[0]
+            rid = root_key[1:] if re.fullmatch(r'r[0-9]{1,2}', root_key) else ''
+            root = info['plan']['roots'].get(rid) if rid else None
+            if not root:
+                raise ValueError('存档位置不存在。')
+            target = _inside(root['base'], *parts[1:])
         if not os.path.exists(target):
             raise ValueError('路径不存在。')
         try:

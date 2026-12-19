@@ -2,10 +2,10 @@
   "id": "game-library-plus-reina",
   "name": "我的游戏+ 主题",
   "name_en": "My Games+ Theme",
-  "version": "1.3",
+  "version": "1.4",
   "author": "wu138di / Reina theme",
-  "description": "一体化主题。管理游戏库、Steam 分类、收藏和存档，额外搜索可查找我的 Steam 库，查看游玩统计及 Windows、macOS、SteamDeck 平台标签。",
-  "description_en": "All-in-one Reina theme for SteamUnlock with the full My Games+ library: Steam-style collections, favorites, save backups, playtime stats, Steam library search, and Windows, macOS, and SteamDeck platform badges.",
+  "description": "一体化主题。管理游戏库、Steam 分类、收藏和存档（按 remotecache.vdf 的 root 类型定位真实存档目录），额外搜索可查找我的 Steam 库，查看游玩统计及 Windows、macOS、SteamDeck 平台标签，支持浅色与暗色主题。",
+  "description_en": "All-in-one Reina theme for SteamUnlock with the full My Games+ library: Steam-style collections, favorites, save backups resolved from remotecache.vdf root types, playtime stats, Steam library search, platform badges, and light/dark themes.",
   "main": "main.js",
   "python": "backend.py",
   "permissions": [

@@ -1,4 +1,4 @@
-# My Games+ Theme V1.3
+# My Games+ Theme V1.4
 
 [简体中文](README.md) | English
 
@@ -11,44 +11,42 @@ plugins (for example FLiNG trainers) also appear under "Software → Plugin page
 
 **The repository root (the GitHub Source code zip read by the SteamUnlock plugin center) is the all-in-one theme edition.** Installing or updating from the plugin center gives you the theme edition. The plain edition has no Reina theme replacement and ships in its own full package.
 
-[Full package (plain)](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.3/GameLibraryPlus-V1.3.zip) · [Full package (theme)](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.3/GameLibraryPlus-V1.3-Theme.zip) · [V1.3 update package](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.3/GameLibraryPlus-V1.3-Update.zip) · [Release notes](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.3)
+[Full package (plain)](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.4/GameLibraryPlus-V1.4.zip) · [Full package (theme)](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.4/GameLibraryPlus-V1.4-Theme.zip) · [V1.4 update package](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.4/GameLibraryPlus-V1.4-Update.zip) · [Release notes](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.4)
 
-## What's new in V1.3
+## What's new in V1.4
 
-- **Steam-style collections**: each game can belong to many collections instead of a plain list of free-text tags.
-  - A **pinned collection bar** at the top of the Game Library: All, every collection with its game count, Uncategorized, plus "+ New collection / Manage collections". Click a collection to filter; the bar stays fixed while scrolling.
-  - Game details now have a "My collections" chip row and a "Steam popular tags" chip row. Popular tags come from the Steam store page and end with a `+`; click a tag to add/remove the game from the matching collection, or click `+` / "Add collection" to pick an existing collection or create one.
-  - In "Manage collections" you can create, rename, and delete collections, bulk-select games for a collection, or import the collections from your local Steam client with one click (import only adds; it never removes existing links in the plugin).
-  - Legacy per-game custom tags are migrated into collections automatically on first launch; later collection changes are mirrored back to the legacy field, so older versions still see tags after a downgrade.
-- **Steam library lookup in Extra Search**: a search-source selector is now available.
-  - `Steam Store + HubcapDB`: the original catalog and manifest search; result cards show whether a game is owned/installed and can add it to a collection.
-  - `My Steam Library`: search by game name or AppID across games you own, showing owned/installed badges, playtime, and existing collections, with direct "Add to collection" and details buttons.
-  - With a free Steam Web API Key saved under "Settings → Steam Web API Key", the plugin reads your full library via the official `GetOwnedGames` endpoint; without a key or when the key is invalid it falls back to the local Steam index (installed manifests, local playtime records, Steam collections, and Steam store search to resolve names) so search never stalls. The key stays in local plugin data and is shown masked (first and last 4 characters only).
+- **Saves resolve real directories via the `root` type in `remotecache.vdf`**: the Saves page no longer stops at `userdata\<SteamID>\<AppID>`.
+  - For every account and game the backend reads `userdata\<SteamID>\<AppID>\remotecache.vdf` and maps each entry's numeric `root` (`ERemoteStorageFileRoot`) to its real location: `0` Steam cloud saves (`userdata\...\remote`), `1` game install directory, `2` Documents, `3` `AppData\Local`, `4` `AppData\Roaming`, `9` Saved Games, `10` `ProgramData`, `11` Steam Cloud Documents, `12` `AppData\LocalLow`, `18` user home, and more; `5` (undisclosed) and Android / other-platform roots are labelled but not listed.
+  - The install directory comes from the `installdir` in `appmanifest_*.acf` first; for games unlocked by SteamUnlock without a manifest, the plugin scans each Steam library's `steamapps\common` folders by name.
+  - `root 11` (Steam Cloud Documents) is matched under `Documents\Steam Cloud` by account / persona name; untracked files inside the cloud `remote` folder are listed too.
+- **Browse by save root**: game cards show chips for the roots involved (for example "Game install folder", "AppData\LocalLow"); opening a game lists every `root` location with file count and size first, then lets you drill into real folders and files. Breadcrumbs name the root type, clicking a file locates the real path in Explorer, and files recorded in `remotecache.vdf` but missing locally are counted.
+- **Multi-root backup and restore**: backups are ZIPs storing each root as `r<root>\<relative path>`, with the root labels recorded in the ZIP comment. Restore writes every file back to its real directory (recreating missing folders) and still creates a `_pre` safety backup first. Legacy backups that only contain `userdata\remote` still restore; config / cache entries are skipped with a note.
+- **Dark theme support**: the UI follows SteamUnlock's current theme (light / dark / follow system) instead of forcing light mode. In dark mode every page, dialog, input, drop zone, and embedded iframe uses a dark palette consistent with the host's text and background contrast.
 - Both the plain edition and the theme edition include all of the above.
 
 ## Install and update
 
-**New install (theme edition)**: in SteamUnlock's plugin center, install or update "我的游戏+ 主题" (it reads this repository's Source code, the all-in-one theme edition); or download `GameLibraryPlus-V1.3-Theme.zip` and choose it under Plugins → Install plugin package. Enable it and confirm the `read / write / python` permissions when prompted; the UI switches to the Reina theme and opens the My Games+ home page.
+**New install (theme edition)**: in SteamUnlock's plugin center, install or update "我的游戏+ 主题" (it reads this repository's Source code, the all-in-one theme edition); or download `GameLibraryPlus-V1.4-Theme.zip` and choose it under Plugins → Install plugin package. Enable it and confirm the `read / write / python` permissions when prompted; the UI switches to the Reina theme following the host's current theme and opens the My Games+ home page.
 
-**Update from older versions**: V1.1 (plain / theme / plugin-center builds) and V1.2 (plain / theme / plugin-center builds) can use `GameLibraryPlus-V1.3-Update.zip` directly, and the updater keeps whichever edition is installed. Builds older than that (3.14.1, 4.0.1, or the platform-badge hotfix) should install `GameLibraryPlus-V1.2-Update.zip` first and then run the V1.3 update, or install a V1.3 full package.
+**Update from older versions**: V1.3 (plain / theme / plugin-center builds) can use `GameLibraryPlus-V1.4-Update.zip` directly, and the updater keeps whichever edition is installed. V1.1 / V1.2 should install `GameLibraryPlus-V1.3-Update.zip` first and then run the V1.4 update, or install a V1.4 full package.
 
 1. Save your work, then extract the whole ZIP. The update package is not a standalone plugin package.
 2. Double-click `更新.cmd` (update script). It needs Windows and Python 3.9+; Git is not required.
-3. In the Plugins page, reload "我的游戏+ 主题" and confirm the version shows **v1.3**.
+3. In the Plugins page, reload "我的游戏+ 主题" and confirm the version shows **v1.4**.
 
 To undo, double-click `回退.cmd` in the same folder. If you changed the source yourself, the updater stops and does not overwrite your changes.
 
 Permissions requested on first load:
 
 - `read`: read the game library, covers, launch games, and similar read-only data;
-- `write`: set the light theme, launch games through the host, and import Lua files;
+- `write`: launch games through the host, import Lua files, and write back saves / import results;
 - `python`: run the bundled Python backend (game library, collections, saves, trainers, HubcapDB, etc.).
 
 **It works only through the SteamUnlock plugin API: it does not modify the app's source or replace the main program.** Disable or uninstall the plugin and the original interface and theme return immediately.
 
 ## Features
 
-- Global Reina sidebar and Software menu, keeping every original app feature;
+- Global Reina sidebar and Software menu, keeping every original app feature, with light and dark themes;
 - Game library with a pinned collection bar, extra search (Steam store + HubcapDB / My Steam Library), trainers, save backups, import, favorites, and playtime statistics;
 - Steam-style multi-collections, Steam popular tags, Steam client collection import, and legacy tag migration;
 - Platform badges on game cards for Windows, macOS, and SteamDeck (SteamDeck means a Linux build exists, not that it passed Valve verification);
@@ -69,7 +67,8 @@ can be requested for free at `steamcommunity.com/dev/apikey` (a domain such as `
 ## Source and releases
 
 Pages and visuals come from [wu138di/SteamUnclock-plugin](https://github.com/wu138di/SteamUnclock-plugin)
-(V1.3, author wu138di). The theme edition adds the global Reina sidebar, Software
+(V1.4, author wu138di). The theme edition adds the global Reina sidebar, Software
 menu, `ui_state` persistence, host RC4 module compatibility, platform badges, Steam-style
-collections, and Steam library search. See
-[Releases](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.3) for full packages and updater.
+collections, Steam library search, save browsing / backup based on remotecache.vdf roots, and
+dark theme support. See
+[Releases](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.4) for full packages and updater.
