@@ -732,6 +732,17 @@ function rmGlyph(d,name){
  const svg=d.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
  const p=d.createElementNS('http://www.w3.org/2000/svg','path');p.setAttribute('d',paths[name]);p.setAttribute('fill','none');p.setAttribute('stroke','currentColor');p.setAttribute('stroke-width','1.8');p.setAttribute('stroke-linejoin','round');p.setAttribute('stroke-linecap','round');svg.append(p);return svg;
 }
+const RM_EGG_KEY='reina-egg-lua-v1';
+function rmEggUnlocked(win){try{return win?.localStorage?.getItem(RM_EGG_KEY)==='1';}catch{return false;}}
+function rmEggBump(state,win,field){
+  if(state.eggOpen||rmEggUnlocked(win)){state.eggOpen=true;return false;}
+  const key=field==='nav'?'eggNavClicks':'eggTitleClicks';
+  const n=(Number(state[key])||0)+1;state[key]=n;
+  if(n<5)return false;
+  state.eggOpen=true;
+  try{win?.localStorage?.setItem(RM_EGG_KEY,'1');}catch{}
+  return true;
+}
 export default async function activate(ctx){
  const d=ctx.ui.document,w=ctx.ui.window;
  const reinaStore=await createReinaStore(ctx);
@@ -873,7 +884,7 @@ export default async function activate(ctx){
    rail.setAttribute('aria-label','我的游戏+ 导航');shell.append(rail,view);host.prepend(shell);
    const nav=new Map();
    for(const [key,label] of Object.entries(RM_TITLES)){
-     const n=btn('',()=>go(key),'rm-nav-btn');n.dataset.rmPage=key;n.append(rmGlyph(d,key),el('span',label));nav.set(key,n);rail.append(n);
+     const n=btn('',()=>{if(key==='search'&&rmEggBump(searchState,w,'nav'))toast('彩蛋已解锁：提取已入库游戏LUA','success');go(key);},'rm-nav-btn');n.dataset.rmPage=key;n.append(rmGlyph(d,key),el('span',label));nav.set(key,n);rail.append(n);
    }
    function go(target){
      if(!Object.hasOwn(RM_TITLES,target))return;
@@ -3880,19 +3891,16 @@ function renderRmSearch(body,api,state){
   const eggNote=el('p',undefined,'rmd-note rm-hub-eggnote');
   eggNote.setAttribute('role','status');
   eggNote.hidden=true;
-  const eggKey='reina-egg-lua-v1';
-  let eggOpen=!!state.eggOpen;
-  if(!eggOpen){try{eggOpen=body.ownerDocument.defaultView?.localStorage?.getItem(eggKey)==='1';}catch{}}
+  const eggWin=body.ownerDocument.defaultView;
+  let eggOpen=!!state.eggOpen||rmEggUnlocked(eggWin);
   if(eggOpen)state.eggOpen=true;
   eggBtn.hidden=!eggOpen;
-  let eggClicks=Number(state.eggClicks)||0;
   title.addEventListener('click',()=>{
     if(eggOpen)return;
-    eggClicks+=1;state.eggClicks=eggClicks;
-    if(eggClicks<5)return;
-    eggOpen=true;state.eggOpen=true;
-    try{body.ownerDocument.defaultView?.localStorage?.setItem(eggKey,'1');}catch{}
-    eggBtn.hidden=false;
+    try{title.animate([{transform:'scale(.92)'},{transform:'scale(1)'}],{duration:170,easing:'ease-out'});}catch{}
+    const opened=rmEggBump(state,eggWin,'title');
+    if(!opened)return;
+    eggOpen=true;eggBtn.hidden=false;
     api.toast('彩蛋已解锁：提取已入库游戏LUA','success');
   });
   let eggBusy=false;
