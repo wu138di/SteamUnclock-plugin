@@ -22,6 +22,7 @@ plugins (for example FLiNG trainers) also appear under "Software → Plugin page
 - **Browse by save root**: game cards show chips for the roots involved (for example "Game install folder", "AppData\LocalLow"); opening a game lists every `root` location with file count and size first, then lets you drill into real folders and files. Breadcrumbs name the root type, clicking a file locates the real path in Explorer, and files recorded in `remotecache.vdf` but missing locally are counted.
 - **Multi-root backup and restore**: backups are ZIPs storing each root as `r<root>\<relative path>`, with the root labels recorded in the ZIP comment. Restore writes every file back to its real directory (recreating missing folders) and still creates a `_pre` safety backup first. Legacy backups that only contain `userdata\remote` still restore; config / cache entries are skipped with a note.
 - **Dark theme support**: the UI follows SteamUnlock's current theme (light / dark / follow system) instead of forcing light mode. In dark mode every page, dialog, input, drop zone, and embedded iframe uses a dark palette consistent with the host's text and background contrast.
+- **Easter egg**: click the "Extra Search" heading 5 times in a row and a "提取已入库游戏LUA" button appears beside it. Clicking it decrypts the `.o` files already in `stplug-in` back into `.lua` and exports them to `stplug-in-lua` on the Desktop (the unlock is remembered).
 - Both the plain edition and the theme edition include all of the above.
 
 ## Install and update

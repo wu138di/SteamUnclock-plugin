@@ -3870,8 +3870,51 @@ function renderRmSearch(body,api,state){
   const el=(t,s,c)=>{const n=d.createElement(t);if(s!==undefined)n.textContent=s;if(c)n.className=c;return n;};
   const b=(s,f,primary=false)=>{const n=el('button',s,'rm-control'+(primary?' rm-primary':''));n.type='button';n.addEventListener('click',f);return n;};
   const section=el('section',undefined,'rm-catalog rm-setting-panel rm-hub');body.append(section);
-  section.append(el('h2','额外搜索'),
-    el('p','搜索 Steam 商店、HubcapDB 清单，或直接查找我的 Steam 游戏库。'));
+  const titleRow=el('div');
+  titleRow.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 8px';
+  const title=el('h2','额外搜索');
+  title.style.cssText='margin:0;user-select:none;-webkit-user-select:none';
+  const eggBtn=el('button','提取已入库游戏LUA','rm-control rm-hub-egg');
+  eggBtn.type='button';
+  eggBtn.style.cssText='min-height:32px;padding:5px 12px;font-size:13px';
+  const eggNote=el('p',undefined,'rmd-note rm-hub-eggnote');
+  eggNote.setAttribute('role','status');
+  eggNote.hidden=true;
+  const eggKey='reina-egg-lua-v1';
+  let eggOpen=!!state.eggOpen;
+  if(!eggOpen){try{eggOpen=body.ownerDocument.defaultView?.localStorage?.getItem(eggKey)==='1';}catch{}}
+  if(eggOpen)state.eggOpen=true;
+  eggBtn.hidden=!eggOpen;
+  let eggClicks=Number(state.eggClicks)||0;
+  title.addEventListener('click',()=>{
+    if(eggOpen)return;
+    eggClicks+=1;state.eggClicks=eggClicks;
+    if(eggClicks<5)return;
+    eggOpen=true;state.eggOpen=true;
+    try{body.ownerDocument.defaultView?.localStorage?.setItem(eggKey,'1');}catch{}
+    eggBtn.hidden=false;
+    api.toast('彩蛋已解锁：提取已入库游戏LUA','success');
+  });
+  let eggBusy=false;
+  eggBtn.addEventListener('click',async()=>{
+    if(eggBusy)return;
+    eggBusy=true;eggBtn.disabled=true;eggBtn.textContent='正在提取…';
+    eggNote.hidden=false;delete eggNote.dataset.state;
+    eggNote.textContent='正在把已入库游戏的 .o 还原成 .lua…';
+    try{
+      const r=await api.oExport();
+      if(!r||r.status==='error')throw new Error(r?.message||'提取失败。');
+      const msg=String(r.message||('已提取 '+(r.written||0)+' 份 Lua。'))+(r.failed?(' 有 '+r.failed+' 个没导出。'):'');
+      eggNote.textContent=msg;eggNote.dataset.state='ok';
+      api.toast('已提取 '+(r.written||0)+' 份 Lua','success');
+    }catch(e){
+      const msg=String(e?.message||e||'提取失败。');
+      eggNote.hidden=false;eggNote.textContent=msg;eggNote.dataset.state='error';
+      api.toast(msg,'error');
+    }finally{eggBusy=false;eggBtn.disabled=false;eggBtn.textContent='提取已入库游戏LUA';}
+  });
+  titleRow.append(title,eggBtn);
+  section.append(titleRow,el('p','搜索 Steam 商店、HubcapDB 清单，或直接查找我的 Steam 游戏库。'),eggNote);
   const scope=el('select');scope.setAttribute('aria-label','搜索来源');
   for(const [value,text] of [['all','Steam 商店 + HubcapDB'],['library','我的 Steam 库']]){
     const option=el('option',text);option.value=value;scope.append(option);
