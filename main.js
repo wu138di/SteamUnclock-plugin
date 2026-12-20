@@ -965,6 +965,8 @@ export default async function activate(ctx){
        hubLookup:id=>ctx.backend.call('hub_lookup',id),steamName:id=>ctx.backend.call('steam_name',id),
        trainerCheck:(term,id)=>ctx.backend.call('trainer_check',term,id||''),
        hubLua:(id,part)=>ctx.backend.call('hub_lua',id,part),
+       depotStatus:()=>ctx.backend.call('depot_status'),depotUpdate:()=>ctx.backend.call('depot_update'),
+       depotLua:(id,part)=>ctx.backend.call('depot_lua',id,part),
        trainerOpen:async(mode,value)=>check(await ctx.backend.call('trainer_open',mode,value)),
        trainerOpenLocal:async()=>check(await ctx.backend.call('trainer_open_local')),
        openSaves:(game,account)=>{Object.assign(savesState,{tab:game?'folder':'settings',game,account,rel:''});go('saves');},
@@ -1015,7 +1017,7 @@ export default async function activate(ctx){
        const panel=el('section',undefined,'rm-setting-panel');panel.append(el('h2','设置'),
          el('p','时长只读本机 Steam 客户端的缓存，不连接个人资料，不上传数据。'),
          el('p',localStatus(summary)),btn('重新读取本地记录',()=>{void loadSummary(true);paint();}));
-      view.append(panel,renderHubKeyPanel(),renderSteamKeyPanel());return;
+      view.append(panel,renderHubKeyPanel(),renderSteamKeyPanel(),renderDepotPanel());return;
      }
      if(page==='stats'){
        renderStats(view,api,statsState);return;
@@ -1141,6 +1143,66 @@ export default async function activate(ctx){
       }catch(e){note.textContent=String(e?.message||'清除失败。');}
     }
     repaint();
+    void readState();
+    return panel;
+  }
+
+  function renderDepotPanel(){
+    const panel=el('section',undefined,'rm-setting-panel rm-hub-key rm-depot-panel');
+    panel.append(el('h2','本地密钥数据库'),
+      el('p','「额外搜索」和游戏详情可先用本地 Steam PICS 与 depotkeys.json 生成与 HubcapDB 相同格式的 Lua 清单，不消耗 HubcapDB 每日额度。'),
+      el('p','本地缺少关键清单密钥时会自动回退 HubcapDB（需先保存上面的 API Key）。数据库与缓存只保存在本机插件数据目录。'));
+    const line=el('div',undefined,'rm-form-line');
+    const update=btn('更新本地数据库',()=>void doUpdate(),'rm-control rm-primary rm-depot-update');
+    line.append(update);
+    const note=el('p',undefined,'rmd-note rm-depot-status');note.setAttribute('role','status');
+    const detail=el('p',undefined,'rmd-note rm-depot-detail');
+    panel.append(line,note,detail);
+    let busy=false;
+    const formatBytes=n=>{
+      n=Number(n)||0;
+      if(n<1024*1024)return (n/1024).toFixed(0)+' KiB';
+      return (n/1024/1024).toFixed(1)+' MiB';
+    };
+    function paint(r,prefix){
+      if(!r||r.status==='error'){
+        note.textContent=prefix||String(r?.message||'读取本地数据库状态失败。');
+        detail.textContent='';
+        return;
+      }
+      if(r.ready){
+        note.textContent=(prefix||'')+'已就绪：'+Number(r.count||0).toLocaleString('zh-CN')+' 个清单密钥'+
+          (r.tokens?' · '+Number(r.tokens).toLocaleString('zh-CN')+' 个访问令牌':'')+
+          (r.updated?' · 更新于 '+r.updated:'')+'。';
+        detail.textContent=(r.pics?'已缓存 '+r.pics+' 款游戏的 PICS 信息 · ':'')+'占用 '+formatBytes(r.bytes)+(r.dir?' · '+r.dir:'');
+      }else{
+        note.textContent=(prefix||'')+'尚未下载本地密钥库；首次本地生成时会自动获取（约 18 MB），也可以点击「更新本地数据库」。';
+        detail.textContent=r.pics?'已缓存 '+r.pics+' 款游戏的 PICS 信息 · 占用 '+formatBytes(r.bytes):'';
+      }
+    }
+    async function readState(prefix){
+      try{
+        const r=await ctx.backend.call('depot_status');
+        if(!panel.isConnected)return;
+        paint(r,prefix);
+      }catch(e){note.textContent=String(e?.message||'读取本地数据库状态失败。');}
+    }
+    async function doUpdate(){
+      if(busy)return;
+      busy=true;update.disabled=true;update.textContent='正在更新…';
+      note.textContent='正在下载本地密钥库（约 18 MB），请稍候…';detail.textContent='';
+      try{
+        const r=await ctx.backend.call('depot_update');
+        if(!panel.isConnected)return;
+        if(r?.status==='ok'){
+          paint(r,'');
+          toast('本地数据库已更新','success');
+        }else{
+          note.textContent=String(r?.message||'更新本地数据库失败。');
+        }
+      }catch(e){if(panel.isConnected)note.textContent=String(e?.message||'更新本地数据库失败。');}
+      finally{busy=false;if(panel.isConnected){update.disabled=false;update.textContent='更新本地数据库';}}
+    }
     void readState();
     return panel;
   }
@@ -3582,6 +3644,89 @@ function renderReinaDetails(body, api) {
   fileActions.append(choose,persist,reset,copyLua,exportLua,remove);
   lua.append(toolBox,el('p','rmd-note rmd-lua-help','要写进 Steam 用左侧「导入」页。'),
     localTitle,picker,drop,fileActions,fileStatus,preview);
+  const depBox=el('section','rmd-hub-lua rmd-local-lua');
+  depBox.append(el('h3','','从本地密钥库生成'));
+  const depLine=el('div','rmd-actions');
+  const depPart=el('select','rmd-local-part');depPart.setAttribute('aria-label','本地生成清单类型');
+  for(const [value,text] of [['full','完整清单'],['basegame','仅基础游戏'],['dlc','仅 DLC']]){
+    const option=el('option','',text);option.value=value;depPart.append(option);
+  }
+  const depNote=el('p','rmd-note rmd-local-note','不消耗 HubcapDB 每日额度；缺少关键密钥时会自动回退 HubcapDB。');
+  depNote.setAttribute('role','status');
+  const depSummary=result=>{
+    const bits=[];
+    const fallback=result?.source==='hub'||result?.fallback===true;
+    if(fallback){
+      bits.push(result?.warning?String(result.warning).replace(/[。.]+$/,''):'已回退 HubcapDB 获取');
+    }else{
+      if(result?.stats){
+        const st=result.stats;
+        bits.push('本地生成：'+Number(st.mainDepots||0)+' 个主体清单'+(st.sharedDepots?' + '+st.sharedDepots+' 个共享清单':'')+
+          (Number(st.dlcsWith||0)+Number(st.dlcsWithout||0)?'，DLC '+Number(st.dlcsWith||0)+' 个带清单 / '+Number(st.dlcsWithout||0)+' 个仅声明':''));
+      }
+      if(result?.warning)bits.push(String(result.warning).replace(/[。.]+$/,''));
+      else if(Number(result?.optionalCount)>0)bits.push('缺少 '+result.optionalCount+' 个非关键密钥');
+    }
+    return bits.filter(Boolean).join('。');
+  };
+  const depSave=btn('本地生成到插件','download',async()=>{
+    if(saving||checking||!loadedLocal)return;
+    saving=true;updateFileButtons();
+    try{
+      const current=await api.luaLoad(id);
+      if(!active())return;
+      if(current?.found&&!(await api.confirm('替换本地 Lua','此游戏已有 '+current.name+'。是否用本地生成的清单替换？')))
+        {depNote.textContent='已取消，本地副本没有改动。';return;}
+      if(!active())return;
+      depNote.textContent='正在本地生成 Lua 清单…';
+      const result=await api.depotLua(id,depPart.value);
+      if(!active())return;
+      if(result?.status!=='ok'){depNote.textContent=String(result?.message||'本地生成失败。');return;}
+      const again=await api.luaLoad(id);
+      if(!active())return;
+      if(!again?.found){depNote.textContent='未读到插件副本，请重新打开详情核对。';return;}
+      saved=storedCopy(again);showSaved();
+      const extra=depSummary(result);
+      depNote.textContent='已存副本 '+result.name+'（'+(result.bytes/1024).toFixed(1)+' KiB）。'+(extra?extra.replace(/[。.]+$/,'')+'。':'')+(result.note||'');
+    }catch(e){if(active())depNote.textContent=String(e?.message||'生成或保存失败。');}
+    finally{saving=false;if(active())updateFileButtons();}
+  },'rmd-primary');
+  const depDirect=btn('本地生成并导入','download',async()=>{
+    if(saving||checking||!loadedLocal)return;
+    saving=true;updateFileButtons();
+    try{
+      const current=await api.luaLoad(id);
+      if(!active())return;
+      if(current?.found&&!(await api.confirm('替换本地 Lua','此游戏已有 '+current.name+'。是否用本地生成的清单替换？')))
+        {depNote.textContent='已取消，本地副本没有改动。';return;}
+      if(!active())return;
+      depNote.textContent='正在本地生成并写入 Steam…';
+      const result=await api.depotLua(id,depPart.value);
+      if(!active())return;
+      if(result?.status!=='ok'){depNote.textContent=String(result?.message||'本地生成失败。');return;}
+      const copy=await api.luaLoad(id);
+      if(!active())return;
+      if(!copy?.found){depNote.textContent='生成成功但没读到副本，请重试。';return;}
+      const bytes=Uint8Array.from(w.atob(copy.encoded),x=>x.charCodeAt(0));
+      const written=await api.luaImport(copy.name,encode(bytes));
+      if(!active())return;
+      if(!written||written.status==='error'){depNote.textContent=String(written?.message||'写入 Steam 失败。');return;}
+      saved=storedCopy(copy);showSaved();
+      const fallback=result?.source==='hub'||result?.fallback===true;
+      const extra=fallback?'（已回退 HubcapDB）':(result.warning?' '+result.warning:'');
+      depNote.textContent='导入 '+name+' 成功，重启 Steam 生效。'+extra+(written.note?' '+written.note:'');
+      rmNotifyLibrary(d);
+    }catch(e){if(active())depNote.textContent=String(e?.message||'生成或导入失败。');}
+    finally{saving=false;if(active())updateFileButtons();}
+  },'rmd-primary');
+  depLine.append(depPart,depDirect,depSave);
+  depBox.append(depLine,depNote);
+  lua.append(depBox);
+  Promise.resolve().then(()=>api.depotStatus()).then(r=>{
+    if(!active()||saving||!r)return;
+    if(r.ready)depNote.textContent='本地密钥库已就绪（'+Number(r.count||0).toLocaleString('zh-CN')+' 个密钥）；缺少关键密钥时会自动回退 HubcapDB。';
+    else depNote.textContent='本地密钥库尚未下载，首次生成会自动获取（约 18 MB），也可在「设置」里更新。';
+  }).catch(()=>{});
   // HubcapDB 只是另一个来源：下载后仍走同一套校验与插件内的单份存储。
   const hubBox=el('section','rmd-hub-lua');
   hubBox.append(el('h3','','从 HubcapDB 保存副本'));
@@ -3933,6 +4078,14 @@ function renderRmSearch(body,api,state){
   for(const [value,text] of [['full','完整清单'],['basegame','仅基础游戏'],['dlc','仅 DLC']]){
     const option=el('option',text);option.value=value;part.append(option);
   }
+  const source=el('select',undefined,'rm-hub-source');source.setAttribute('aria-label','Lua 清单来源');
+  for(const [value,text] of [['local','本地生成'],['hub','HubcapDB']]){
+    const option=el('option',text);option.value=value;source.append(option);
+  }
+  if(!['local','hub'].includes(state.source))state.source='local';
+  source.value=state.source;
+  source.title='本地生成不消耗 HubcapDB 额度；缺关键密钥时自动回退 HubcapDB';
+  source.addEventListener('change',()=>{state.source=source.value;});
   const keyBar=el('div',undefined,'rm-hub-keybar');
   const usage=el('p',undefined,'rmd-note rm-hub-usage');usage.setAttribute('role','status');
   const scopeHint=el('p',undefined,'rmd-note rm-hub-scopehint');scopeHint.setAttribute('role','status');
@@ -3940,15 +4093,15 @@ function renderRmSearch(body,api,state){
   input.type='search';input.maxLength=100;input.value=state.term||'';
   input.placeholder='游戏名称、AppID 或 Steam 商店链接';input.setAttribute('aria-label','搜索游戏');
   submit.type='submit';
-  form.append(input,scope,part,submit);
+  form.append(input,scope,part,source,submit);
   const note=el('p',undefined,'rmd-note');note.setAttribute('role','status');
   const grid=el('div',undefined,'rm-hub-grid');
   section.append(keyBar,usage,form,scopeHint,note,grid);
 
   let hubKey={saved:false,mask:''};
   function paintKeyBar(){
-    keyBar.replaceChildren(el('span',hubKey.saved?'Key 已保存 '+hubKey.mask
-      :'还没有 API Key，只能浏览 Steam 目录','rm-hub-keytext'),
+    keyBar.replaceChildren(el('span',hubKey.saved?'HubcapDB Key 已保存 '+hubKey.mask
+      :'未保存 HubcapDB API Key，本地生成仍可用','rm-hub-keytext'),
       b(hubKey.saved?'管理 Key':'去设置添加',()=>api.go('settings')));
   }
   async function readUsage(){
@@ -3964,7 +4117,7 @@ function renderRmSearch(body,api,state){
   let libraryHintSeq=0;
   function applyScope(){
     const library=scope.value==='library';
-    part.hidden=library;keyBar.hidden=library;usage.hidden=library;
+    part.hidden=library;source.hidden=library;keyBar.hidden=library;usage.hidden=library;
     input.placeholder=library?'搜索我的 Steam 库（游戏名或 AppID）':'游戏名称、AppID 或 Steam 商店链接';
     input.setAttribute('aria-label',library?'搜索我的 Steam 库':'搜索游戏');
     const hint=library
@@ -4085,32 +4238,35 @@ function renderRmSearch(body,api,state){
     state.items=list;state.note=text;
   }
   async function importLua(id,name,row,toSteam){
-    if(row&&row.ready===false&&!(await api.confirm('站内没有清单','HubcapDB 标记这个 AppID 暂时没有可下载的清单，仍要尝试？')))return;
+    const origin=source.value==='hub'?'hub':'local';
+    if(origin==='hub'&&row&&row.ready===false&&!(await api.confirm('站内没有清单','HubcapDB 标记这个 AppID 暂时没有可下载的清单，仍要尝试？')))return;
     try{
       const existing=await api.luaLoad(id);
-      if(existing?.found&&!(await api.confirm('替换本地 Lua','AppID '+id+' 已有 '+existing.name+'。是否用 HubcapDB 的清单替换？')))
+      if(existing?.found&&!(await api.confirm('替换本地 Lua','AppID '+id+' 已有 '+existing.name+'。是否用'+(origin==='hub'?' HubcapDB 的':'本地生成的')+'清单替换？')))
         {note.textContent='已取消，本地副本没有改动。';return;}
-      note.textContent='正在从 HubcapDB 下载 '+name+' 的 Lua…';
-      const result=await api.hubLua(id,part.value);
-      if(!result||result.status!=='ok'){note.textContent=String(result?.message||'下载失败。');return;}
+      note.textContent=origin==='hub'?'正在从 HubcapDB 下载 '+name+' 的 Lua…':'正在本地生成 '+name+' 的 Lua 清单…';
+      const result=origin==='hub'?await api.hubLua(id,part.value):await api.depotLua(id,part.value);
+      if(!result||result.status!=='ok'){note.textContent=String(result?.message||(origin==='hub'?'下载失败。':'本地生成失败。'));return;}
+      const fallback=result.source==='hub'||result.fallback===true;
+      const via=fallback?'（已回退 HubcapDB）':'';
+      const warn=result.warning?(' '+String(result.warning)):'';
       if(!toSteam){
-        note.textContent='已存副本 '+name+'（'+sizeText(result.bytes)+'）。'+(result.note||'');
+        note.textContent='已存副本 '+name+'（'+sizeText(result.bytes)+'）。'+via+(fallback?'':warn)+(result.note||'');
         api.toast('已保存副本','success');
-        void readUsage();
+        if(fallback||origin==='hub')void readUsage();
         return;
       }
-      // 直接导：清单里的主程序编号说了算（DLC 清单也是导给本体），按它写 .o。
       const copy=await api.luaLoad(id);
-      if(!copy?.found){note.textContent='下载成功但没读到副本，请重试。';return;}
+      if(!copy?.found){note.textContent='生成成功但没读到副本，请重试。';return;}
       const win=body.ownerDocument.defaultView||globalThis;
       const bytes=Uint8Array.from(win.atob(copy.encoded),x=>x.charCodeAt(0));
       const written=await api.luaImport(copy.name,rmB64(bytes));
       if(!written||written.status==='error'){note.textContent=String(written?.message||'写入 Steam 失败。');return;}
-      note.textContent='导入 '+name+' 成功，重启 Steam 生效。'+(written.note?' '+written.note:'');
+      note.textContent='导入 '+name+' 成功，重启 Steam 生效。'+via+(fallback?'':warn)+(written.note?' '+written.note:'');
       api.toast('导入 '+name+' 成功','success');
       rmNotifyLibrary(body.ownerDocument);
-      void readUsage();
-    }catch(e){note.textContent=String(e?.message||'下载或导入失败。');}
+      if(fallback||origin==='hub')void readUsage();
+    }catch(e){note.textContent=String(e?.message||(origin==='hub'?'下载或导入失败。':'生成或导入失败。'));}
   }
   // AppID 一律走精确查询，拿回真实游戏名和封面，不再用「AppID 数字」当标题。
   function appIdInTerm(term){
@@ -4496,6 +4652,9 @@ const reinaV37Css=`
 .rm-details .rmd-hub-lua h3{margin:0 0 7px;font-size:16px}
 .rm-details .rmd-hub-lua select{min-height:33px;border:1px solid #c4d6e8;border-radius:8px;background:#fff;color:#213852;padding:4px 9px}
 @media(max-width:720px){.rm-hub-actions{justify-content:flex-start}}
+.rm-details .rmd-hub-lua.rmd-local-lua{border-style:solid;border-color:#bcd8f2;background:#f6fbff}
+.rm-depot-panel .rm-depot-detail{margin-top:4px;font-size:12.5px;line-height:1.6;color:#60758d;overflow-wrap:anywhere}
+.rm-hub .rm-hub-source{min-width:118px}
 /* 修改器探测图标：仓库、修改器列表、搜索卡片、宿主游戏页共用一个状态模型 */
 .rm-probe{display:inline-grid;place-items:center;width:26px;height:26px;padding:0;border:0;border-radius:50%;
   background:rgba(10,24,40,.55);color:rgba(255,255,255,.78);cursor:pointer;z-index:4;
@@ -5194,6 +5353,9 @@ const reinaDarkCss=`
 @media(max-width:720px){
 :root[data-theme='dark'] .rm-hub-actions{justify-content:flex-start}
 }
+:root[data-theme='dark'] .rm-details .rmd-hub-lua.rmd-local-lua{border-style:solid;border-color:rgba(87,199,255,.35);background:#1c1e24}
+:root[data-theme='dark'] .rm-depot-panel .rm-depot-detail{margin-top:4px;font-size:12.5px;line-height:1.6;color:rgba(236,240,246,.66);overflow-wrap:anywhere}
+:root[data-theme='dark'] .rm-hub .rm-hub-source{min-width:118px}
 :root[data-theme='dark'] .rm-probe{display:inline-grid;place-items:center;width:26px;height:26px;padding:0;border:0;border-radius:50%;background:rgba(8,12,20,0.55);color:rgba(242,244,247,0.78);cursor:pointer;z-index:4;-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);transition:background .15s,color .15s,transform .15s}
 :root[data-theme='dark'] .rm-probe svg{width:14px;height:14px;display:block}
 :root[data-theme='dark'] .rm-probe:hover, :root[data-theme='dark'] .rm-probe:focus-visible{background:rgba(8,12,20,0.86);color:#f2f4f7;transform:scale(1.06);outline:none}

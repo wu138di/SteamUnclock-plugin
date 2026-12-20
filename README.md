@@ -1,4 +1,4 @@
-# 我的游戏+ 主题 V1.4
+# 我的游戏+ 主题 V1.5
 
 简体中文 | [English](README.en.md)
 
@@ -10,7 +10,16 @@
 
 **仓库根目录（GitHub Source code / 插件中心读取的源码包）就是一体化主题版。** 在 SteamUnlock 插件中心直接安装或更新，得到的就是主题版。普通版不含 Reina 主题替换，需要下载普通版完整包。
 
-[普通版完整包](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.4/GameLibraryPlus-V1.4.zip) · [主题版完整包](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.4/GameLibraryPlus-V1.4-Theme.zip) · [V1.4 增量更新包](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.4/GameLibraryPlus-V1.4-Update.zip) · [发布说明](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.4)
+[普通版完整包](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.5/GameLibraryPlus-V1.5.zip) · [主题版完整包](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.5/GameLibraryPlus-V1.5-Theme.zip) · [V1.5 增量更新包](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.5/GameLibraryPlus-V1.5-Update.zip) · [发布说明](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.5)
+
+## V1.5 更新了什么
+
+- **本地生成 Lua 清单（缺关键密钥自动回退 HubcapDB）**：插件内置本地清单生成器，日常生成不再消耗 HubcapDB 下载额度。
+  - 设置里新增「本地密钥数据库」面板：点「更新本地数据库」下载 `depotkeys.json`（约 18 MB，24 万+ 条 Steam 清单密钥）和 `appaccesstokens.json`（访问令牌）；首次本地生成时也会自动下载。文件缓存在 `plugins-data\reina-depot\`，并缓存每款游戏的 Steam PICS 信息（6 小时），面板会显示密钥数、令牌数、更新时间、已缓存 PICS 数量与占用空间。
+  - 游戏详情 →「自有 Lua」新增「从本地密钥库生成」：支持「完整清单 / 仅基础游戏 / 仅 DLC」三种生成方式，可「本地生成并导入」或「本地生成到插件」。生成时实时读取 Steam PICS 中的主游戏、共享清单、DLC 与 depot 关系，输出 Hub 风格 Lua（含主程序与 DLC 密钥清单、共享清单、带独立清单的 DLC、仅声明的 DLC、缺失密钥列表、构建号与构建日期）。
+  - 额外搜索新增「Lua 清单来源」：默认「本地生成」（不消耗 HubcapDB 额度），也可切回「HubcapDB」。本地数据库缺少主程序 / 关键清单密钥或读取 PICS 失败时，如果设置里保存了 HubcapDB API Key，会自动回退 HubcapDB 并提示「已回退 HubcapDB」；没有保存 Key 时仍会尽量生成本地清单，并在末尾列出缺失的密钥（`-- MISSING KEYS` / `-- MISSING DLC KEYS`）。
+  - 导入逻辑保持不变：插件直接写出 `<AppID>.o`，成功提示「导入 <游戏名> 成功，重启 Steam 生效」。
+- **V1.4 功能全部保留**：存档按 `remotecache.vdf` 的 `root` 类型定位真实目录、按位置分层浏览与多位置备份恢复、暗色主题适配、额外搜索连点五次彩蛋。
 
 ## V1.4 更新了什么
 
@@ -26,13 +35,13 @@
 
 ## 安装与更新
 
-**新装（主题版）**：在 SteamUnlock 的「插件中心」安装或更新「我的游戏+ 主题」（读取本仓库 Source code，即一体化主题版）；或下载 `GameLibraryPlus-V1.4-Theme.zip`，在「插件 → 安装插件包」中选择。启用后按提示确认 `read / write / python` 权限，界面会跟随主程序当前主题切换为 Reina 主题并进入「我的游戏+」主页。
+**新装（主题版）**：在 SteamUnlock 的「插件中心」安装或更新「我的游戏+ 主题」（读取本仓库 Source code，即一体化主题版）；或下载 `GameLibraryPlus-V1.5-Theme.zip`，在「插件 → 安装插件包」中选择。启用后按提示确认 `read / write / python` 权限，界面会跟随主程序当前主题切换为 Reina 主题并进入「我的游戏+」主页。
 
-**从旧版更新**：V1.3（普通版 / 主题版 / 插件中心版）可以直接用 `GameLibraryPlus-V1.4-Update.zip`，更新包会按当前安装的版本保持原来的普通版或主题版。V1.1 / V1.2 请先安装 `GameLibraryPlus-V1.3-Update.zip`，再运行 V1.4 增量包；或者直接安装 V1.4 完整包。
+**从旧版更新**：V1.4（普通版 / 主题版 / 插件中心版）可以直接用 `GameLibraryPlus-V1.5-Update.zip`，更新包会按当前安装的版本保持原来的普通版或主题版。V1.3 及更早版本请先安装 `GameLibraryPlus-V1.4-Update.zip` 升级到 V1.4，再运行 V1.5 增量包；或者直接安装 V1.5 完整包。
 
 1. 先保存正在编辑的内容，再把 ZIP 完整解压。增量包不是单独的安装包。
 2. 双击 `更新.cmd`。需要 Windows 和 Python 3.9 或以上版本，不需要 Git。
-3. 在「插件」页重新加载「我的游戏+ 主题」，确认显示 **v1.4**。
+3. 在「插件」页重新加载「我的游戏+ 主题」，确认显示 **v1.5**。
 
 想退回更新前的版本，双击同一目录里的 `回退.cmd`。如果你改过源码，更新程序会停下来，不覆盖你的修改。
 
@@ -40,7 +49,7 @@
 
 - `read`：读取游戏库、封面、启动游戏等；
 - `write`：通过主程序启动游戏 / 导入 Lua，写回存档与导入结果；
-- `python`：运行插件自带的 Python 后端（游戏仓库、分类、存档、修改器、HubcapDB 等）。
+- `python`：运行插件自带的 Python 后端（游戏仓库、分类、存档、修改器、本地 Lua 生成、HubcapDB 等）。
 
 **它只通过 SteamUnlock 的插件接口工作，不修改软件源码、不替换主程序。** 停用或卸载插件后，原界面和原主题立即恢复。
 
@@ -48,6 +57,7 @@
 
 - 全局 Reina 侧栏与「软件」菜单，原软件功能全部保留，支持浅色 / 暗色主题；
 - 游戏仓库（置顶分类条）、额外搜索（Steam 商店 + HubcapDB / 我的 Steam 库）、修改器、存档备份、导入、收藏夹、游玩统计；
+- 本地密钥数据库生成 Lua 清单：游戏详情「自有 Lua」与额外搜索都可从本地密钥库生成（完整清单 / 仅基础游戏 / 仅 DLC），缺关键密钥自动回退 HubcapDB；设置里可随时更新本地数据库并查看缓存状态；
 - Steam 式多分类、Steam 热门标签、从本机 Steam 客户端导入收藏集、旧标签迁移；
 - 游戏卡片底部显示 Windows、macOS、SteamDeck 平台标签（SteamDeck 指 Linux 版本，不代表通过 Valve 兼容性验证）；
 - 独立「导入」页：拖入清单即导入，插件直接写出 `<AppID>.o`，重启 Steam 生效；
@@ -56,16 +66,19 @@
 ## 数据
 
 所有数据继续保存在 `%APPDATA%\SteamUnlock\plugins-data\game-library-plus-reina.json`，
-存档备份在 `plugins-data\reina-save-backups\`。分类（`game_collections_v1`）、进度、入库日期等界面状态
-也写入同一份 JSON（`ui_state`），重启后不丢。旧版 `game_marks_v1.tags` 会继续同步保留。
+存档备份在 `plugins-data\reina-save-backups\`，本地密钥数据库与 PICS 缓存放在
+`plugins-data\reina-depot\`（`depotkeys.json`、`appaccesstokens.json`、`meta.json`、`pics\`）。
+分类（`game_collections_v1`）、进度、入库日期等界面状态也写入同一份 JSON（`ui_state`），
+重启后不丢。旧版 `game_marks_v1.tags` 会继续同步保留。
 
-HubcapDB API Key 和 Steam Web API Key 在侧栏「设置」里维护；软件主题 / 背景 / 云存档 / 语言在
-「软件 → 软件设置」里维护。Steam Web API Key 可在 `steamcommunity.com/dev/apikey` 免费申请（域名可填 `localhost`）。
+HubcapDB API Key 和 Steam Web API Key 在侧栏「设置」里维护；本地密钥数据库在「设置 → 本地密钥数据库」里更新；
+软件主题 / 背景 / 云存档 / 语言在「软件 → 软件设置」里维护。Steam Web API Key 可在
+`steamcommunity.com/dev/apikey` 免费申请（域名可填 `localhost`）。
 
 ## 来源与发布
 
 页面功能与视觉来自 [wu138di/SteamUnclock-plugin](https://github.com/wu138di/SteamUnclock-plugin)
-（V1.4，作者 wu138di），主题插件版补充了全局 Reina 侧栏、软件菜单、
+（V1.5，作者 wu138di），主题插件版补充了全局 Reina 侧栏、软件菜单、
 ui_state 持久化、宿主 RC4 模块名兼容、平台标签、Steam 式分类、Steam 库搜索、
-基于 remotecache.vdf root 的存档浏览与备份，以及暗色主题适配。完整发布包与更新工具见
-[Releases](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.4)。
+基于 remotecache.vdf root 的存档浏览与备份、本地密钥库 Lua 生成与 HubcapDB 回退，以及暗色主题适配。完整发布包与更新工具见
+[Releases](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.5)。

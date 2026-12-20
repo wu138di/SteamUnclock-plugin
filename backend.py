@@ -1480,6 +1480,400 @@ def _save_plan(userdata, steam, account, app, manifests=None, common_dirs=None, 
 
 
 
+DEPOT_KEYS_URL = 'https://api.993499094.xyz/depotkeys.json'
+DEPOT_TOKENS_URL = 'https://api.993499094.xyz/appaccesstokens.json'
+DEPOT_PICS_URL = 'https://api.steamcmd.net/v1/info/%s'
+_DEPOT_KEYS_MAX = 64 * 1024 * 1024
+_DEPOT_TOKENS_MAX = 4 * 1024 * 1024
+_DEPOT_PICS_MAX = 8 * 1024 * 1024
+_DEPOT_PICS_TTL = 6 * 3600
+_DEPOT_KEY_RE = re.compile(r'[0-9a-fA-F]{16,200}')
+_DEPOT_TOKEN_RE = re.compile(r'[0-9A-Za-z_-]{6,200}')
+_DEPOT_NUM_RE = re.compile(r'[0-9]{1,10}')
+
+def _depot_dir():
+    base = os.environ.get('APPDATA') or os.path.expanduser('~')
+    return os.path.join(base, 'SteamUnlock', 'plugins-data', 'reina-depot')
+
+def _depot_fmt_time(ts):
+    return time.strftime('%Y-%m-%d %H:%M', time.localtime(ts))
+
+def _depot_net_reason(exc):
+    if isinstance(exc, HTTPError):
+        return 'HTTP %d' % exc.code
+    text = str(exc).strip()
+    if text:
+        return text[:100]
+    return '网络不可用'
+
+def _depot_download(url, limit=_DEPOT_KEYS_MAX, timeout=30):
+    headers = {'User-Agent': 'Mozilla/5.0', 'Accept': '*/*'}
+    with build_opener().open(Request(url, headers=headers), timeout=timeout) as handle:
+        raw = handle.read(limit + 1)
+        modified = handle.headers.get('Last-Modified') or ''
+    if len(raw) > limit:
+        raise ValueError('下载内容超出大小限制。')
+    return raw, modified
+
+def _depot_write(path, data):
+    folder = os.path.dirname(path)
+    os.makedirs(folder, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix='.tmp-', dir=folder)
+    try:
+        with os.fdopen(fd, 'wb') as handle:
+            handle.write(data)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+def _depot_read_json(path, default=None):
+    try:
+        with open(path, 'r', encoding='utf-8') as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return default
+
+def _depot_read_meta(folder=None):
+    folder = folder or _depot_dir()
+    meta = _depot_read_json(os.path.join(folder, 'meta.json'), {})
+    return meta if isinstance(meta, dict) else {}
+
+def _depot_save_meta(meta, folder=None):
+    folder = folder or _depot_dir()
+    try:
+        _depot_write(os.path.join(folder, 'meta.json'),
+                     json.dumps(meta, ensure_ascii=False, indent=2).encode('utf-8'))
+    except OSError:
+        pass
+
+def _depot_parse_keys(raw):
+    try:
+        data = json.loads(raw.decode('utf-8-sig'))
+    except (UnicodeDecodeError, ValueError):
+        raise ValueError('密钥库不是有效的 JSON。') from None
+    if not isinstance(data, dict):
+        raise ValueError('密钥库格式无效。')
+    keys = {}
+    for depot, key in data.items():
+        if not isinstance(depot, str) or not isinstance(key, str):
+            continue
+        depot = depot.strip()
+        key = key.strip()
+        if (_DEPOT_NUM_RE.fullmatch(depot) and 0 < int(depot) <= 4294967295
+                and _DEPOT_KEY_RE.fullmatch(key)):
+            keys[depot] = key
+    if len(keys) < 1000:
+        raise ValueError('密钥库内容不完整。')
+    return keys
+
+def _depot_parse_tokens(raw):
+    try:
+        data = json.loads(raw.decode('utf-8-sig'))
+    except (UnicodeDecodeError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    tokens = {}
+    for app, token in data.items():
+        if not isinstance(app, str) or not isinstance(token, str):
+            continue
+        app = app.strip()
+        token = token.strip()
+        if (_DEPOT_NUM_RE.fullmatch(app) and 0 < int(app) <= 4294967295
+                and _DEPOT_TOKEN_RE.fullmatch(token)):
+            tokens[app] = token
+    return tokens
+
+def _depot_depots(info):
+    raw = (info or {}).get('depots') if isinstance(info, dict) else None
+    out = {}
+    if not isinstance(raw, dict):
+        return out
+    for key, value in raw.items():
+        text = str(key)
+        if _DEPOT_NUM_RE.fullmatch(text) and isinstance(value, dict):
+            out[text] = value
+    return out
+
+def _depot_dlc_ids(info):
+    ids = []
+    ext = (info or {}).get('extended') if isinstance(info, dict) else None
+    raw = ext.get('listofdlc') if isinstance(ext, dict) else None
+    if isinstance(raw, str):
+        ids = [x.strip() for x in raw.split(',') if _DEPOT_NUM_RE.fullmatch(x.strip())]
+    elif isinstance(raw, list):
+        ids = [str(x).strip() for x in raw if _DEPOT_NUM_RE.fullmatch(str(x).strip())]
+    if not ids and isinstance(info, dict):
+        raw = info.get('dlc')
+        if isinstance(raw, str):
+            ids = [x.strip() for x in raw.split(',') if _DEPOT_NUM_RE.fullmatch(x.strip())]
+        elif isinstance(raw, list):
+            ids = [str(x).strip() for x in raw if _DEPOT_NUM_RE.fullmatch(str(x).strip())]
+        elif isinstance(raw, dict):
+            ids = [str(x).strip() for x in raw.keys() if _DEPOT_NUM_RE.fullmatch(str(x).strip())]
+    out = []
+    seen = set()
+    for x in ids:
+        if x not in seen:
+            seen.add(x)
+            out.append(x)
+    return out
+
+def _depot_released(info, now=None):
+    common = (info or {}).get('common') if isinstance(info, dict) else None
+    common = common if isinstance(common, dict) else {}
+    state = str(common.get('releasestate') or '').strip().lower()
+    if state in ('prerelease', 'unreleased', 'coming soon', 'comingsoon'):
+        return False
+    if state and state != 'released':
+        return False
+    rd = common.get('steam_release_date')
+    try:
+        rd = int(rd) if rd not in (None, '') else 0
+    except (TypeError, ValueError):
+        rd = 0
+    if rd > 0:
+        now = time.time() if now is None else now
+        if rd > now + 86400:
+            return False
+    return True
+
+def _depot_name(info, fallback=''):
+    common = (info or {}).get('common') if isinstance(info, dict) else None
+    common = common if isinstance(common, dict) else {}
+    name = str(common.get('name') or fallback or '').replace('\r', ' ').replace('\n', ' ')
+    name = ' '.join(name.split())[:120]
+    return name or str(fallback)[:120]
+
+def _depot_flags(depot):
+    depot = depot if isinstance(depot, dict) else {}
+    cfg = depot.get('config')
+    cfg = cfg if isinstance(cfg, dict) else {}
+    raw_os = cfg.get('oslist')
+    if isinstance(raw_os, str):
+        oss = [x.strip().lower() for x in raw_os.split(',') if x.strip()]
+    elif isinstance(raw_os, list):
+        oss = [str(x).strip().lower() for x in raw_os if str(x).strip()]
+    else:
+        oss = []
+    windows = (not oss) or ('windows' in oss)
+    manifests = depot.get('manifests')
+    manifests = manifests if isinstance(manifests, dict) else {}
+    public = manifests.get('public')
+    public = public if isinstance(public, dict) else {}
+    gid = str(public.get('gid') or '').strip()
+    try:
+        size = int(public.get('size') or 0)
+    except (TypeError, ValueError):
+        size = 0
+    if size < 0:
+        size = 0
+    return {'os': oss, 'windows': windows, 'size': size, 'gid': gid, 'has': bool(gid or size > 0)}
+
+def _depot_missing(depot_id, depot, kind, dlc=''):
+    flags = _depot_flags(depot)
+    return {'id': str(depot_id), 'kind': kind, 'dlc': str(dlc or ''),
+            'critical': bool(flags['windows'] and flags['has']),
+            'windows': flags['windows'], 'size': flags['size'],
+            'os': ','.join(flags['os'])}
+
+def _depot_build(appid, part, keys, tokens, fetch, now=None):
+    appid = str(appid)
+    keys = keys if isinstance(keys, dict) else {}
+    tokens = tokens if isinstance(tokens, dict) else {}
+    info = fetch(appid)
+    if not isinstance(info, dict) or not info:
+        return {'status': 'missing_pics', 'message': '没有找到 AppID %s 的 Steam PICS 信息。' % appid}
+    name = _depot_name(info, 'AppID ' + appid)
+    deps = _depot_depots(info)
+    missing = []
+    dlc_from_main = {}
+    for depot_id, depot in deps.items():
+        dlc = str(depot.get('dlcappid') or '0').strip()
+        if dlc not in ('', '0') and dlc != appid:
+            dlc_from_main.setdefault(dlc, []).append(depot_id)
+    main_key = str(keys.get(appid) or '')
+    if not main_key:
+        missing.append({'id': appid, 'kind': 'app', 'dlc': '', 'critical': True,
+                        'windows': True, 'size': 0, 'os': ''})
+    main_depots = []
+    shared_depots = []
+    for depot_id in sorted(deps, key=lambda x: int(x)):
+        depot = deps[depot_id]
+        dlc = str(depot.get('dlcappid') or '0').strip()
+        if dlc not in ('', '0') and dlc != appid:
+            continue
+        if depot_id == appid:
+            continue
+        if depot.get('sharedinstall'):
+            shared_depots.append(depot_id)
+        else:
+            main_depots.append(depot_id)
+    main_rows = []
+    for depot_id in main_depots:
+        key = keys.get(depot_id)
+        if key:
+            main_rows.append('addappid(%s, 1, "%s") -- Depot %s' % (depot_id, key, depot_id))
+        else:
+            missing.append(_depot_missing(depot_id, deps.get(depot_id), 'depot'))
+    shared_rows = []
+    for depot_id in shared_depots:
+        key = keys.get(depot_id)
+        if key:
+            shared_rows.append('addappid(%s, 1, "%s") -- Shared Depot %s' % (depot_id, key, depot_id))
+        else:
+            missing.append(_depot_missing(depot_id, deps.get(depot_id), 'shared'))
+    raw_dlc_ids = _depot_dlc_ids(info)
+    dlcs_with = []
+    dlcs_without = []
+    dlcs_excluded = []
+    token_lines = 0
+    for dlc in raw_dlc_ids:
+        dinfo = fetch(dlc)
+        dname = _depot_name(dinfo, 'DLC ' + dlc) if isinstance(dinfo, dict) and dinfo else ('DLC ' + dlc)
+        if not isinstance(dinfo, dict) or not dinfo:
+            dlcs_excluded.append((dlc, dname, 'no info'))
+            continue
+        if not _depot_released(dinfo, now):
+            dlcs_excluded.append((dlc, dname, 'unreleased'))
+            continue
+        ddeps = _depot_depots(dinfo)
+        candidates = []
+        for x in list(dlc_from_main.get(dlc, [])) + list(ddeps.keys()):
+            if x != appid and x not in candidates:
+                candidates.append(x)
+        keyed = []
+        for x in candidates:
+            key = keys.get(x)
+            if key:
+                keyed.append((x, key))
+            else:
+                source = ddeps.get(x) if ddeps.get(x) is not None else deps.get(x)
+                missing.append(_depot_missing(x, source, 'dlc-depot', dlc))
+        if keyed:
+            dlcs_with.append((dlc, dname, keyed))
+        else:
+            dlcs_without.append((dlc, dname))
+    app_rows = []
+    if main_key:
+        app_rows.append('addappid(%s, 1, "%s") -- %s' % (appid, main_key, name))
+    else:
+        app_rows.append('addappid(%s) -- %s' % (appid, name))
+    if appid in tokens:
+        app_rows.append('addtoken(%s, "%s") -- %s' % (appid, tokens[appid], name))
+        token_lines += 1
+    dlc_with_rows = []
+    for dlc, dname, keyed in dlcs_with:
+        dlc_with_rows.append('-- %s (AppID: %s)' % (dname, dlc))
+        dlc_with_rows.append('addappid(%s) -- %s' % (dlc, dname))
+        if dlc in tokens:
+            dlc_with_rows.append('addtoken(%s, "%s") -- %s' % (dlc, tokens[dlc], dname))
+            token_lines += 1
+        for x, key in keyed:
+            dlc_with_rows.append('addappid(%s, 1, "%s") -- %s - Depot %s' % (x, key, dname, x))
+    dlc_without_rows = []
+    for dlc, dname in dlcs_without:
+        dlc_without_rows.append('addappid(%s) -- %s' % (dlc, dname))
+        if dlc in tokens:
+            dlc_without_rows.append('addtoken(%s, "%s") -- %s' % (dlc, tokens[dlc], dname))
+            token_lines += 1
+    excluded_rows = ['-- addappid(%s) -- %s (%s)' % (dlc, dname, why)
+                     for dlc, dname, why in dlcs_excluded]
+    unique_missing = []
+    seen_missing = set()
+    for row in missing:
+        mark = (row['id'], row['kind'], row.get('dlc', ''))
+        if mark in seen_missing:
+            continue
+        seen_missing.add(mark)
+        unique_missing.append(row)
+    header = ['-- %s\'s Lua Manifest (Local)' % appid, '-- %s' % name,
+              '-- Generated: %s' % time.strftime('%Y-%m-%d %H:%M:%S'),
+              '-- Source: Steam PICS + local depotkeys.json']
+    branches = info.get('branches')
+    pub = branches.get('public') if isinstance(branches, dict) else None
+    pub = pub if isinstance(pub, dict) else {}
+    buildid = str(pub.get('buildid') or '').strip()
+    if buildid:
+        header.append('-- Build: %s (public branch)' % buildid)
+    try:
+        bt = int(pub.get('timebuildupdated') or 0)
+        if bt > 0:
+            header.append('-- Build Date: %s' % time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(bt)))
+    except (TypeError, ValueError, OSError):
+        pass
+    dlc_dep_ids = set()
+    for _, _, keyed in dlcs_with:
+        for x, _ in keyed:
+            dlc_dep_ids.add(x)
+    for row in unique_missing:
+        if row['kind'] == 'dlc-depot':
+            dlc_dep_ids.add(row['id'])
+    total_depots = len(main_depots) + len(shared_depots) + len(dlc_dep_ids)
+    header.append('-- Total Depots: %d' % total_depots)
+    header.append('-- Total DLCs: %d (%d excluded)' % (len(raw_dlc_ids), len(dlcs_excluded)))
+    if shared_depots:
+        header.append('-- Shared Depots: %d' % len(shared_depots))
+    if token_lines:
+        header.append('-- Access Tokens: %d' % token_lines)
+    base_missing_rows = ['-- addappid(%s) -- missing key in depotkeys.json (%s)' % (row['id'], row['kind'])
+                         for row in unique_missing if row['kind'] != 'dlc-depot']
+    dlc_missing_rows = ['-- addappid(%s) -- missing key in depotkeys.json%s' %
+                        (row['id'], (' (DLC %s)' % row['dlc']) if row.get('dlc') else '')
+                        for row in unique_missing if row['kind'] == 'dlc-depot']
+    sections = []
+    sections.append(('-- MAIN APPLICATION', app_rows))
+    if main_rows:
+        sections.append(('-- MAIN APP DEPOTS', main_rows))
+    if shared_rows:
+        sections.append(('-- SHARED DEPOTS', shared_rows))
+    if dlc_with_rows:
+        sections.append(('-- DLCS WITH DEDICATED DEPOTS', dlc_with_rows))
+    if dlc_without_rows:
+        sections.append(('-- DLCS WITHOUT DEDICATED DEPOTS', dlc_without_rows))
+    if excluded_rows:
+        sections.append(('-- EXCLUDED DLCS (unreleased or missing info)', excluded_rows))
+    if base_missing_rows:
+        sections.append(('-- MISSING KEYS (skipped depots)', base_missing_rows))
+    if dlc_missing_rows:
+        sections.append(('-- MISSING DLC KEYS', dlc_missing_rows))
+    if part == 'full':
+        picked = sections
+    elif part == 'basegame':
+        keep = ('-- MAIN APPLICATION', '-- MAIN APP DEPOTS', '-- SHARED DEPOTS',
+                '-- MISSING KEYS (skipped depots)')
+        picked = [s for s in sections if s[0] in keep]
+    elif part == 'dlc':
+        keep = ('-- DLCS WITH DEDICATED DEPOTS', '-- DLCS WITHOUT DEDICATED DEPOTS',
+                '-- EXCLUDED DLCS (unreleased or missing info)', '-- MISSING DLC KEYS')
+        picked = [s for s in sections if s[0] in keep]
+        if not (dlc_with_rows or dlc_without_rows):
+            return {'status': 'no_dlc', 'message': '这款游戏没有可生成的 DLC 清单。'}
+    else:
+        return {'status': 'error', 'message': '未知的清单类型。'}
+    out = header + ['']
+    for title, rows in picked:
+        if not rows:
+            continue
+        out.append(title)
+        out.extend(rows)
+    out.append('')
+    relevant = [r for r in unique_missing
+                if part == 'full' or (part == 'basegame' and r['kind'] != 'dlc-depot')
+                or (part == 'dlc' and r['kind'] == 'dlc-depot')]
+    return {'status': 'ok', 'id': appid, 'name': name, 'text': '\n'.join(out), 'part': part,
+            'stats': {'mainDepots': len(main_depots), 'sharedDepots': len(shared_depots),
+                      'dlcsWith': len(dlcs_with), 'dlcsWithout': len(dlcs_without),
+                      'dlcsExcluded': len(dlcs_excluded), 'tokens': token_lines,
+                      'totalDlcs': len(raw_dlc_ids), 'totalDepots': total_depots},
+            'missing': relevant,
+            'critical': [r for r in relevant if r['critical']],
+            'optional': [r for r in relevant if not r['critical']]}
+
 LINKS = {'store': 'https://store.steampowered.com/app/{id}/',
          'workshop': 'https://steamcommunity.com/workshop/browse/?appid={id}',
          'github': 'https://github.com/search?q={query}&type=repositories'}
@@ -2997,6 +3391,359 @@ def activate(ctx):
             hub_image_cache[url] = image
         return {'status':'ok','image':image}
 
+    depot_lock = threading.RLock()
+    depot_mem = {}
+    depot_executor = cf.ThreadPoolExecutor(max_workers=6)
+    depot_prune = {'at': 0.0}
+
+    def _depot_pics_dir():
+        return os.path.join(_depot_dir(), 'pics')
+
+    def _depot_tokens_load():
+        path = os.path.join(_depot_dir(), 'appaccesstokens.json')
+        try:
+            st = os.stat(path)
+        except OSError:
+            return {}
+        stamp = (path, st.st_mtime_ns, st.st_size)
+        with depot_lock:
+            if depot_mem.get('tstamp') == stamp and isinstance(depot_mem.get('tokens'), dict):
+                return depot_mem['tokens']
+        try:
+            with open(path, 'rb') as handle:
+                raw = handle.read(_DEPOT_TOKENS_MAX + 1)
+            tokens = _depot_parse_tokens(raw) if len(raw) <= _DEPOT_TOKENS_MAX else {}
+        except OSError:
+            tokens = {}
+        with depot_lock:
+            depot_mem['tstamp'] = stamp
+            depot_mem['tokens'] = tokens
+        return tokens
+
+    def _depot_keys_load():
+        path = os.path.join(_depot_dir(), 'depotkeys.json')
+        try:
+            st = os.stat(path)
+        except OSError:
+            return None, {}
+        stamp = (path, st.st_mtime_ns, st.st_size)
+        with depot_lock:
+            keys = depot_mem.get('keys') if depot_mem.get('stamp') == stamp else None
+        if not isinstance(keys, dict):
+            try:
+                with open(path, 'rb') as handle:
+                    raw = handle.read(_DEPOT_KEYS_MAX + 1)
+                if len(raw) > _DEPOT_KEYS_MAX:
+                    raise ValueError('too large')
+                keys = _depot_parse_keys(raw)
+            except (OSError, ValueError):
+                raise ValueError('本地密钥库损坏或格式无效，请在「设置」里更新本地数据库。') from None
+            with depot_lock:
+                depot_mem['stamp'] = stamp
+                depot_mem['keys'] = keys
+        return keys, _depot_tokens_load()
+
+    def _depot_pics_count():
+        try:
+            return len([n for n in os.listdir(_depot_pics_dir()) if n.endswith('.json')])
+        except OSError:
+            return 0
+
+    def _depot_status_now():
+        folder = _depot_dir()
+        keys_path = os.path.join(folder, 'depotkeys.json')
+        ready = os.path.isfile(keys_path)
+        meta = _depot_read_meta(folder)
+        kinfo = meta.get('keys') if isinstance(meta.get('keys'), dict) else {}
+        tinfo = meta.get('tokens') if isinstance(meta.get('tokens'), dict) else {}
+        count = kinfo.get('count') if isinstance(kinfo.get('count'), int) else 0
+        updated = str(kinfo.get('updated') or '')
+        updated_ts = kinfo.get('updatedTs') if isinstance(kinfo.get('updatedTs'), (int, float)) else 0
+        if ready and (not count or not updated):
+            try:
+                keys, _ = _depot_keys_load()
+                count = len(keys)
+                try:
+                    mtime = os.path.getmtime(keys_path)
+                    updated = _depot_fmt_time(mtime)
+                    updated_ts = mtime
+                except OSError:
+                    pass
+            except ValueError:
+                ready = False
+        tokens_path = os.path.join(folder, 'appaccesstokens.json')
+        tokens_ready = os.path.isfile(tokens_path)
+        tcount = tinfo.get('count') if isinstance(tinfo.get('count'), int) else 0
+        tupdated = str(tinfo.get('updated') or '')
+        if tokens_ready and (not tcount or not tupdated):
+            try:
+                tcount = len(_depot_tokens_load())
+                tupdated = _depot_fmt_time(os.path.getmtime(tokens_path))
+            except OSError:
+                pass
+        total_bytes = 0
+        for name in ('depotkeys.json', 'appaccesstokens.json', 'meta.json'):
+            try:
+                total_bytes += os.path.getsize(os.path.join(folder, name))
+            except OSError:
+                pass
+        return {'status': 'ok', 'ready': bool(ready), 'count': int(count), 'updated': updated,
+                'updatedTs': updated_ts, 'tokens': int(tcount) if tokens_ready else 0,
+                'tokensUpdated': tupdated, 'pics': _depot_pics_count(),
+                'bytes': total_bytes, 'dir': folder}
+
+    def _depot_update_locked():
+        folder = _depot_dir()
+        try:
+            os.makedirs(folder, exist_ok=True)
+        except OSError as exc:
+            return {'status': 'error', 'message': '无法创建本地缓存目录：%s' % exc}
+        try:
+            raw, modified = _depot_download(DEPOT_KEYS_URL, _DEPOT_KEYS_MAX, timeout=60)
+        except Exception as exc:
+            return {'status': 'error', 'message': '下载本地密钥库失败：%s' % _depot_net_reason(exc)}
+        try:
+            keys = _depot_parse_keys(raw)
+        except ValueError as exc:
+            return {'status': 'error', 'message': '下载的密钥库无效：%s' % exc}
+        try:
+            _depot_write(os.path.join(folder, 'depotkeys.json'), raw)
+        except OSError as exc:
+            return {'status': 'error', 'message': '写入本地密钥库失败：%s' % exc}
+        now = time.time()
+        meta = _depot_read_meta(folder)
+        meta['keys'] = {'count': len(keys), 'updated': _depot_fmt_time(now), 'updatedTs': now,
+                        'bytes': len(raw), 'sourceUpdated': modified}
+        with depot_lock:
+            depot_mem.pop('stamp', None)
+            depot_mem.pop('keys', None)
+        tokens_new = 0
+        tokens_error = ''
+        try:
+            traw, _ = _depot_download(DEPOT_TOKENS_URL, _DEPOT_TOKENS_MAX, timeout=30)
+            tokens = _depot_parse_tokens(traw)
+            if not tokens:
+                raise ValueError('empty')
+            _depot_write(os.path.join(folder, 'appaccesstokens.json'), traw)
+            tnow = time.time()
+            meta['tokens'] = {'count': len(tokens), 'updated': _depot_fmt_time(tnow),
+                              'updatedTs': tnow, 'bytes': len(traw)}
+            tokens_new = len(tokens)
+            with depot_lock:
+                depot_mem.pop('tstamp', None)
+                depot_mem.pop('tokens', None)
+        except Exception as exc:
+            tokens_error = _depot_net_reason(exc)
+        _depot_save_meta(meta, folder)
+        status = _depot_status_now()
+        text = '本地数据库已更新：%s 个清单密钥' % format(status.get('count', len(keys)), ',')
+        if status.get('tokens'):
+            text += '、%s 个访问令牌' % format(status['tokens'], ',')
+            if not tokens_new:
+                text += '（访问令牌未刷新：%s）' % (tokens_error or '沿用旧数据')
+        elif not tokens_new:
+            text += '（访问令牌暂不可用：%s）' % (tokens_error or '下载失败')
+        status['message'] = text + '。'
+        return status
+
+    def _depot_ensure_keys():
+        folder = _depot_dir()
+        if not os.path.isfile(os.path.join(folder, 'depotkeys.json')):
+            with depot_lock:
+                if not os.path.isfile(os.path.join(folder, 'depotkeys.json')):
+                    result = _depot_update_locked()
+                    if result.get('status') != 'ok':
+                        raise ValueError('本地密钥库尚未初始化：%s' % (result.get('message') or '下载失败。'))
+        return _depot_keys_load()
+
+    def _depot_pics_fetch(id_, force=False):
+        folder = _depot_pics_dir()
+        path = os.path.join(folder, id_ + '.json')
+        cached = None
+        fresh = False
+        try:
+            st = os.stat(path)
+            if st.st_size <= _DEPOT_PICS_MAX:
+                payload = _depot_read_json(path)
+                data = payload.get('data') if isinstance(payload, dict) else None
+                info = data.get(id_) if isinstance(data, dict) else None
+                if isinstance(info, dict) and info:
+                    cached = info
+                    fresh = (not force) and (time.time() - st.st_mtime < _DEPOT_PICS_TTL)
+        except OSError:
+            cached = None
+        if fresh:
+            return cached
+        try:
+            raw, _ = _depot_download(DEPOT_PICS_URL % id_, _DEPOT_PICS_MAX, timeout=20)
+            payload = json.loads(raw.decode('utf-8'))
+            data = payload.get('data') if isinstance(payload, dict) else None
+            info = data.get(id_) if isinstance(data, dict) else None
+            if not isinstance(info, dict) or not info:
+                raise ValueError('empty')
+            try:
+                _depot_write(path, raw)
+            except OSError:
+                pass
+            return info
+        except Exception:
+            return cached
+
+    def _depot_prune_pics():
+        folder = _depot_pics_dir()
+        try:
+            names = [n for n in os.listdir(folder) if n.endswith('.json')]
+        except OSError:
+            return
+        if len(names) <= 2000:
+            return
+        rows = []
+        for name in names:
+            path = os.path.join(folder, name)
+            try:
+                rows.append((os.path.getmtime(path), path))
+            except OSError:
+                pass
+        rows.sort()
+        for _, path in rows[:max(0, len(rows) - 1500)]:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+    def _depot_fields(built):
+        if not isinstance(built, dict):
+            return {}
+        def slim(rows):
+            out = []
+            for row in rows[:40]:
+                out.append({'id': row['id'], 'kind': row['kind'], 'dlc': row.get('dlc', ''),
+                            'size': row.get('size', 0), 'os': row.get('os', ''),
+                            'critical': bool(row.get('critical'))})
+            return out
+        critical = built.get('critical') or []
+        optional = built.get('optional') or []
+        return {'stats': built.get('stats') or {},
+                'criticalCount': len(critical), 'optionalCount': len(optional),
+                'missingCritical': slim(critical), 'missingOptional': slim(optional)}
+
+    def _depot_hub_fallback(id_, part, reason, built):
+        if not hub_key_read():
+            return None, '未保存 HubcapDB API Key'
+        result = hub_lua(id_, part)
+        if isinstance(result, dict) and result.get('status') == 'ok':
+            out = dict(result)
+            out['source'] = 'hub'
+            out['fallback'] = True
+            out['warning'] = ('%s，已回退 HubcapDB 获取。' % reason)[:240]
+            out.update(_depot_fields(built))
+            out.pop('message', None)
+            return out, ''
+        message = str((result or {}).get('message') or 'HubcapDB 下载失败。')[:120]
+        return None, message
+
+    def depot_status():
+        try:
+            return _depot_status_now()
+        except Exception as exc:
+            return {'status': 'error', 'ready': False, 'count': 0, 'updated': '',
+                    'updatedTs': 0, 'tokens': 0, 'tokensUpdated': '', 'pics': 0,
+                    'bytes': 0, 'dir': _depot_dir(), 'message': str(exc)[:120]}
+
+    def depot_update():
+        with depot_lock:
+            return _depot_update_locked()
+
+    def depot_lua(value, part='full'):
+        try:
+            id_ = appid(value)
+        except ValueError as exc:
+            return {'status': 'error', 'message': str(exc)}
+        if part not in hub_parts:
+            return {'status': 'error', 'message': '未知的清单类型。'}
+        try:
+            keys, tokens = _depot_ensure_keys()
+        except Exception as exc:
+            return {'status': 'error', 'message': str(exc)[:200]}
+        fetch = lambda target: _depot_pics_fetch(target)
+        info = fetch(id_)
+        if isinstance(info, dict) and info:
+            dlc_ids = _depot_dlc_ids(info)
+            if dlc_ids:
+                try:
+                    list(depot_executor.map(fetch, dlc_ids))
+                except Exception:
+                    pass
+        if not isinstance(info, dict) or not info:
+            reason = '无法读取 Steam PICS 信息'
+            fallback, error = _depot_hub_fallback(id_, part, reason, None)
+            if fallback is not None:
+                return fallback
+            if error and error != '未保存 HubcapDB API Key':
+                message = '无法读取 AppID %s 的 Steam PICS 信息，HubcapDB 回退失败：%s' % (id_, error)
+            else:
+                message = '无法读取 AppID %s 的 Steam PICS 信息，也未保存 HubcapDB API Key。' % id_
+            return {'status': 'error', 'message': message}
+        try:
+            built = _depot_build(id_, part, keys, tokens, fetch)
+        except Exception as exc:
+            built = {'status': 'error', 'message': '本地生成失败：%s' % (str(exc)[:120] or '未知错误')}
+        if built.get('status') == 'missing_pics':
+            fallback, error = _depot_hub_fallback(id_, part, '无法读取 Steam PICS 信息', None)
+            if fallback is not None:
+                return fallback
+            return {'status': 'error', 'message': str(built.get('message') or '没有找到 Steam PICS 信息。')}
+        if built.get('status') == 'no_dlc':
+            return {'status': 'error', 'message': str(built.get('message') or '没有可生成的 DLC 清单。')}
+        if built.get('status') != 'ok':
+            return {'status': 'error', 'message': str(built.get('message') or '本地生成失败。')[:200]}
+        raw = built['text'].encode('utf-8')
+        if len(raw) > max_lua:
+            return {'status': 'error', 'message': '生成的 Lua 清单超过 1 MiB，未保存。'}
+        encoded = base64.b64encode(raw).decode('ascii')
+        try:
+            meta = _lua_recipe(id_ + '.lua', encoded)
+        except ValueError as exc:
+            return {'status': 'error', 'message': str(exc)}
+        critical = built.get('critical') or []
+        fallback_error = ''
+        if critical:
+            reason = '本地密钥库缺少 %d 个关键清单密钥' % len(critical)
+            fallback, error = _depot_hub_fallback(id_, part, reason, built)
+            if fallback is not None:
+                return fallback
+            fallback_error = error
+        actual = meta['id']
+        name = actual + '.lua'
+        note = ('' if actual == id_ else
+                '清单内容编号是 %s，与当前游戏 %s 不一致；副本已按内容编号命名。' % (actual, id_))
+        try:
+            lua_store(id_, name, encoded)
+        except ValueError as exc:
+            return {'status': 'error', 'message': str(exc)}
+        result = {'status': 'ok', 'name': name, 'bytes': len(raw), 'part': part,
+                  'id': actual, 'title': meta['header'], 'depots': meta['depots'],
+                  'keys': meta['keys'], 'note': note, 'source': 'local', 'fallback': False}
+        result.update(_depot_fields(built))
+        warning = ''
+        if critical:
+            warning = ('%s，且无法回退 HubcapDB（%s），已先生成本地清单。'
+                       % ('本地密钥库缺少 %d 个关键清单密钥' % len(critical), fallback_error))
+        optional_count = result.get('optionalCount') or 0
+        if warning:
+            result['warning'] = warning[:260]
+        if optional_count:
+            extra = '另有 %d 个非关键清单密钥缺失。' % optional_count
+            result['warning'] = ((result.get('warning', '') + ' ' + extra).strip())[:300]
+        now = time.time()
+        if now - depot_prune['at'] > 600:
+            depot_prune['at'] = now
+            try:
+                _depot_prune_pics()
+            except Exception:
+                pass
+        return result
+
     def trainer_check(term, value=''):
         # 全局匹配：任意一条作者条目包含关键词即可，不再要求标题完全相等。
         query = ' '.join(str(term or '').split())[:100]
@@ -3737,8 +4484,12 @@ def activate(ctx):
             raise
         return dict(save_prefs(), note='存档设置已保存。')
 
-    for fn in (begin, poll, external, external_search, trainer_open, trainer_download, trainer_save, trainer_open_local, preferences_load, preferences_save, ui_state_load, ui_state_save, lua_load, lua_inspect, lua_pick, lua_save, lua_remove, lua_recipe, lua_steam_state, lua_import, lua_import_saved, lua_copies, lua_reveal, steam_restart, o_scan, o_text, o_export, hub_key_state, hub_key_save, hub_key_clear, hub_search, hub_usage, hub_lua, hub_image, trainer_check, hub_lookup, steam_name,
+    for fn in (begin, poll, external, external_search, trainer_open, trainer_download, trainer_save, trainer_open_local, preferences_load, preferences_save, ui_state_load, ui_state_save, lua_load, lua_inspect, lua_pick, lua_save, lua_remove, lua_recipe, lua_steam_state, lua_import, lua_import_saved, lua_copies, lua_reveal, steam_restart, o_scan, o_text, o_export, hub_key_state, hub_key_save, hub_key_clear, hub_search, hub_usage, hub_lua, hub_image, depot_status, depot_update, depot_lua, trainer_check, hub_lookup, steam_name,
                steam_key_state, steam_key_save, steam_key_clear, steam_collections,
                library_stats, library_genres, save_prefs, save_state, save_list, save_cover, save_backup, save_backups, save_restore, save_delete, save_open, save_show, save_reveal_root, save_settings):
         ctx.expose(fn)
-    return lambda: pool.shutdown(wait=False, cancel_futures=True)
+    def dispose():
+        pool.shutdown(wait=False, cancel_futures=True)
+        depot_executor.shutdown(wait=False, cancel_futures=True)
+    return dispose
+
