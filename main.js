@@ -1147,63 +1147,95 @@ export default async function activate(ctx){
     return panel;
   }
 
+  const DEPOT_TTL=24*60*60*1000;
+  const depotState={status:null,busy:false,error:'',checkedAt:0};
+  const depotWatchers=new Set();
+  let depotTask=null,depotAutoAt=0;
+  const depotNeedsUpdate=r=>!!r&&r.status==='ok'&&(!r.ready||!r.tokens||(Number(r.updatedTs)>0&&Date.now()-Number(r.updatedTs)>DEPOT_TTL));
+  function setDepot(patch){
+    Object.assign(depotState,patch);
+    for(const fn of [...depotWatchers]){
+      if(fn.panel&&!fn.panel.isConnected){depotWatchers.delete(fn);continue;}
+      try{fn();}catch{}
+    }
+  }
+  function runDepotUpdate(){
+    if(depotTask)return depotTask;
+    depotAutoAt=Date.now();
+    depotTask=(async()=>{
+      setDepot({busy:true,error:''});
+      let r;
+      try{r=await ctx.backend.call('depot_update');}
+      catch(e){r={status:'error',message:String(e?.message||'更新本地数据库失败。')};}
+      if(r?.status==='ok')setDepot({status:r,busy:false,error:'',checkedAt:Date.now()});
+      else setDepot({busy:false,error:String(r?.message||'更新本地数据库失败。')});
+      return r;
+    })().finally(()=>{depotTask=null;});
+    return depotTask;
+  }
+  function depotCheck(force=false){
+    if(!ctx.backend)return Promise.resolve(null);
+    if(depotTask)return depotTask;
+    const now=Date.now();
+    if(!force&&depotAutoAt&&now-depotAutoAt<10*60*1000)return Promise.resolve(depotState.status);
+    depotAutoAt=now;
+    depotTask=(async()=>{
+      let r;
+      try{r=await ctx.backend.call('depot_status');}
+      catch(e){r={status:'error',message:String(e?.message||'读取本地数据库状态失败。')};}
+      if(r?.status==='ok'&&!depotNeedsUpdate(r)){
+        setDepot({status:r,busy:false,error:'',checkedAt:Date.now()});
+        return r;
+      }
+      if(r?.status!=='ok'){
+        setDepot({status:r,busy:false,error:String(r?.message||'读取本地数据库状态失败。'),checkedAt:Date.now()});
+        return r;
+      }
+      setDepot({status:r,busy:true,error:''});
+      let u;
+      try{u=await ctx.backend.call('depot_update');}
+      catch(e){u={status:'error',message:String(e?.message||'更新本地数据库失败。')};}
+      if(u?.status==='ok')setDepot({status:u,busy:false,error:'',checkedAt:Date.now()});
+      else setDepot({busy:false,error:String(u?.message||'更新本地数据库失败。')});
+      return u;
+    })().finally(()=>{depotTask=null;});
+    return depotTask;
+  }
   function renderDepotPanel(){
     const panel=el('section',undefined,'rm-setting-panel rm-hub-key rm-depot-panel');
-    panel.append(el('h2','本地密钥数据库'),
-      el('p','「额外搜索」和游戏详情可先用本地 Steam PICS 与 depotkeys.json 生成与 HubcapDB 相同格式的 Lua 清单，不消耗 HubcapDB 每日额度。'),
-      el('p','本地缺少关键清单密钥时会自动回退 HubcapDB（需先保存上面的 API Key）。数据库与缓存只保存在本机插件数据目录。'));
+    panel.append(el('h2','本地密钥数据库'));
     const line=el('div',undefined,'rm-form-line');
     const update=btn('更新本地数据库',()=>void doUpdate(),'rm-control rm-primary rm-depot-update');
     line.append(update);
     const note=el('p',undefined,'rmd-note rm-depot-status');note.setAttribute('role','status');
-    const detail=el('p',undefined,'rmd-note rm-depot-detail');
-    panel.append(line,note,detail);
-    let busy=false;
-    const formatBytes=n=>{
-      n=Number(n)||0;
-      if(n<1024*1024)return (n/1024).toFixed(0)+' KiB';
-      return (n/1024/1024).toFixed(1)+' MiB';
-    };
-    function paint(r,prefix){
-      if(!r||r.status==='error'){
-        note.textContent=prefix||String(r?.message||'读取本地数据库状态失败。');
-        detail.textContent='';
+    panel.append(line,note);
+    function paint(){
+      const r=depotState.status;
+      if(depotState.busy){
+        note.textContent='正在更新…';line.hidden=true;update.hidden=true;
         return;
       }
-      if(r.ready){
-        note.textContent=(prefix||'')+'已就绪：'+Number(r.count||0).toLocaleString('zh-CN')+' 个清单密钥'+
-          (r.tokens?' · '+Number(r.tokens).toLocaleString('zh-CN')+' 个访问令牌':'')+
-          (r.updated?' · 更新于 '+r.updated:'')+'。';
-        detail.textContent=(r.pics?'已缓存 '+r.pics+' 款游戏的 PICS 信息 · ':'')+'占用 '+formatBytes(r.bytes)+(r.dir?' · '+r.dir:'');
-      }else{
-        note.textContent=(prefix||'')+'尚未下载本地密钥库；首次本地生成时会自动获取（约 18 MB），也可以点击「更新本地数据库」。';
-        detail.textContent=r.pics?'已缓存 '+r.pics+' 款游戏的 PICS 信息 · 占用 '+formatBytes(r.bytes):'';
+      if(depotState.error){
+        note.textContent=depotState.error;line.hidden=false;update.hidden=false;update.disabled=false;update.textContent='更新本地数据库';
+        return;
       }
-    }
-    async function readState(prefix){
-      try{
-        const r=await ctx.backend.call('depot_status');
-        if(!panel.isConnected)return;
-        paint(r,prefix);
-      }catch(e){note.textContent=String(e?.message||'读取本地数据库状态失败。');}
+      if(r?.status==='ok'&&r.ready){
+        note.textContent='已就绪'+(r.updated?' · 更新于 '+r.updated:'');
+        line.hidden=true;update.hidden=true;
+        return;
+      }
+      note.textContent='';line.hidden=true;update.hidden=true;
     }
     async function doUpdate(){
-      if(busy)return;
-      busy=true;update.disabled=true;update.textContent='正在更新…';
-      note.textContent='正在下载本地密钥库（约 18 MB），请稍候…';detail.textContent='';
-      try{
-        const r=await ctx.backend.call('depot_update');
-        if(!panel.isConnected)return;
-        if(r?.status==='ok'){
-          paint(r,'');
-          toast('本地数据库已更新','success');
-        }else{
-          note.textContent=String(r?.message||'更新本地数据库失败。');
-        }
-      }catch(e){if(panel.isConnected)note.textContent=String(e?.message||'更新本地数据库失败。');}
-      finally{busy=false;if(panel.isConnected){update.disabled=false;update.textContent='更新本地数据库';}}
+      if(depotState.busy)return;
+      const r=await runDepotUpdate();
+      if(r?.status==='ok')toast('本地数据库已更新','success');
     }
-    void readState();
+    const onState=()=>{if(panel.isConnected)paint();};
+    onState.panel=panel;
+    depotWatchers.add(onState);
+    paint();
+    void depotCheck(true);
     return panel;
   }
 
@@ -1252,6 +1284,7 @@ export default async function activate(ctx){
    };
    mounts.add(dispose);currentDispose=dispose;paint();
    w.setTimeout(()=>{if(disposed||!shell.isConnected)return;void reload();void readPrefs().then(()=>{if(!disposed){if(page!=='settings'&&page!=='detail')paint();void loadSummary();}});},0);
+   void depotCheck(false);
    return dispose;
  }
   ctx.registerPage({path:RM_PATH,title:'我的游戏+',render:mount});
@@ -1419,13 +1452,24 @@ function renderReinaHome(body, api) {
   for (const metric of [total,biweekly]) {
     metric.block.title=summary.status==='ok'?'来自本机 Steam 缓存中已有的记录':'本机 Steam 缓存暂无该数据。';
   }
-  const period = statistic('calendar','本周启动','0');
+  const period = statistic('calendar','本周启动','—');
   let range=choice.range==='month'?'month':'week';
+  let launches=null;
+  const dayKey = ts => {
+    const d = new Date(ts), pad = n => String(n).padStart(2,'0');
+    return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+  };
   function updateStats() {
     period.label.textContent = range==='week'?'本周启动':'本月启动';
-    period.number.textContent = activity.filter(e=>stamp(e)>=dateStart(range)).length+' 次';
+    if (!launches) { period.number.textContent='—'; return; }
+    const from = dayKey(dateStart(range)), to = dayKey(Date.now());
+    let count = 0;
+    for (const [day,n] of Object.entries(launches)) {
+      if (day>=from && day<=to) count += Number(n)||0;
+    }
+    period.number.textContent = count+' 次';
   }
-  period.block.title = '仅统计本次会话中「我的游戏+」记录的 Steam 启动请求，不代表实际游玩次数。';
+  period.block.title = '来自本机 Steam 游戏日志的启动记录。';
   period.block.append(toggle([['week','周'],['month','月']],range,'统计周期',key=>{choice.range=range=key;updateStats();}));
   const main = node('div','rh-main');
   const hero = node('article','rh-hero'), copy = node('div','rh-copy');
@@ -1545,6 +1589,19 @@ function renderReinaHome(body, api) {
   main.append(hero,random,feed);
   home.append(stats,main,status);
   body.append(home);
+  if (typeof api.readStats==='function') {
+    Promise.resolve().then(()=>api.readStats()).then(r=>{
+      if (home.parentNode!==body) return;
+      if (r?.status==='ok'&&r.launches&&typeof r.launches==='object') {
+        launches = r.launches;
+        period.block.title = '来自本机 Steam 游戏日志的启动记录。';
+      } else {
+        launches = null;
+        period.block.title = '本机 Steam 日志暂无启动记录。';
+      }
+      updateStats();
+    }).catch(()=>{});
+  }
 }
 
 const reinaHomeCss = `
@@ -4067,24 +4124,19 @@ function renderRmSearch(body,api,state){
     }finally{eggBusy=false;eggBtn.disabled=false;eggBtn.textContent='提取已入库游戏LUA';}
   });
   titleRow.append(title,eggBtn);
-  section.append(titleRow,el('p','搜索 Steam 商店、HubcapDB 清单，或直接查找我的 Steam 游戏库。'),eggNote);
+  section.append(titleRow,eggNote);
   const scope=el('select');scope.setAttribute('aria-label','搜索来源');
   for(const [value,text] of [['all','Steam 商店 + HubcapDB'],['library','我的 Steam 库']]){
     const option=el('option',text);option.value=value;scope.append(option);
   }
   if(!['all','library'].includes(state.scope))state.scope='all';
   scope.value=state.scope;
-  const part=el('select');part.setAttribute('aria-label','下载内容');
-  for(const [value,text] of [['full','完整清单'],['basegame','仅基础游戏'],['dlc','仅 DLC']]){
-    const option=el('option',text);option.value=value;part.append(option);
-  }
   const source=el('select',undefined,'rm-hub-source');source.setAttribute('aria-label','Lua 清单来源');
   for(const [value,text] of [['local','本地生成'],['hub','HubcapDB']]){
     const option=el('option',text);option.value=value;source.append(option);
   }
   if(!['local','hub'].includes(state.source))state.source='local';
   source.value=state.source;
-  source.title='本地生成不消耗 HubcapDB 额度；缺关键密钥时自动回退 HubcapDB';
   source.addEventListener('change',()=>{state.source=source.value;});
   const keyBar=el('div',undefined,'rm-hub-keybar');
   const usage=el('p',undefined,'rmd-note rm-hub-usage');usage.setAttribute('role','status');
@@ -4093,16 +4145,14 @@ function renderRmSearch(body,api,state){
   input.type='search';input.maxLength=100;input.value=state.term||'';
   input.placeholder='游戏名称、AppID 或 Steam 商店链接';input.setAttribute('aria-label','搜索游戏');
   submit.type='submit';
-  form.append(input,scope,part,source,submit);
+  form.append(input,scope,source,submit);
   const note=el('p',undefined,'rmd-note');note.setAttribute('role','status');
   const grid=el('div',undefined,'rm-hub-grid');
   section.append(keyBar,usage,form,scopeHint,note,grid);
 
   let hubKey={saved:false,mask:''};
   function paintKeyBar(){
-    keyBar.replaceChildren(el('span',hubKey.saved?'HubcapDB Key 已保存 '+hubKey.mask
-      :'未保存 HubcapDB API Key，本地生成仍可用','rm-hub-keytext'),
-      b(hubKey.saved?'管理 Key':'去设置添加',()=>api.go('settings')));
+    keyBar.replaceChildren(b(hubKey.saved?'管理 Key':'去设置添加',()=>api.go('settings')));
   }
   async function readUsage(){
     if(!hubKey.saved){usage.textContent='';return;}
@@ -4117,23 +4167,21 @@ function renderRmSearch(body,api,state){
   let libraryHintSeq=0;
   function applyScope(){
     const library=scope.value==='library';
-    part.hidden=library;source.hidden=library;keyBar.hidden=library;usage.hidden=library;
+    source.hidden=library;keyBar.hidden=library;usage.hidden=library;scopeHint.hidden=!library;
     input.placeholder=library?'搜索我的 Steam 库（游戏名或 AppID）':'游戏名称、AppID 或 Steam 商店链接';
     input.setAttribute('aria-label',library?'搜索我的 Steam 库':'搜索游戏');
-    const hint=library
-      ?'通过 Steam API 查找你拥有的游戏；未配置 Steam Web API Key 时使用本机 Steam 索引。'
-      :'同时搜索 Steam 商店目录和 HubcapDB 清单；切到「我的 Steam 库」可按库内游戏查找并直接加入分类。';
-    scopeHint.replaceChildren(d.createTextNode(hint));
+    scopeHint.replaceChildren();
     if(library){
+      scopeHint.textContent='未配置 Steam API Key 时使用本机索引。';
       const link=b('Steam API 设置',()=>api.go('settings'));link.classList.add('rm-hub-scopelink');
       scopeHint.append(' ',link);
       const my=++libraryHintSeq;
       Promise.resolve().then(()=>api.steamKeyState?.()).then(r=>{
         if(my!==libraryHintSeq||scope.value!=='library'||!r)return;
-        const tag=r.saved?'已保存 Steam API Key':'未保存 Steam API Key，当前使用本机索引';
-        scopeHint.replaceChildren(d.createTextNode(hint+' · '+tag+'。'));
+        const tag=r.saved?'Steam API Key 已保存':'未保存 Steam API Key，使用本机索引';
+        scopeHint.replaceChildren(d.createTextNode(tag+'。 '));
         const link2=b('Steam API 设置',()=>api.go('settings'));link2.classList.add('rm-hub-scopelink');
-        scopeHint.append(' ',link2);
+        scopeHint.append(link2);
       }).catch(()=>{});
     }else libraryHintSeq++;
   }
@@ -4245,7 +4293,7 @@ function renderRmSearch(body,api,state){
       if(existing?.found&&!(await api.confirm('替换本地 Lua','AppID '+id+' 已有 '+existing.name+'。是否用'+(origin==='hub'?' HubcapDB 的':'本地生成的')+'清单替换？')))
         {note.textContent='已取消，本地副本没有改动。';return;}
       note.textContent=origin==='hub'?'正在从 HubcapDB 下载 '+name+' 的 Lua…':'正在本地生成 '+name+' 的 Lua 清单…';
-      const result=origin==='hub'?await api.hubLua(id,part.value):await api.depotLua(id,part.value);
+      const result=origin==='hub'?await api.hubLua(id,'full'):await api.depotLua(id,'full');
       if(!result||result.status!=='ok'){note.textContent=String(result?.message||(origin==='hub'?'下载失败。':'本地生成失败。'));return;}
       const fallback=result.source==='hub'||result.fallback===true;
       const via=fallback?'（已回退 HubcapDB）':'';
@@ -4726,7 +4774,7 @@ const reinaCollectionsCss=`
 .rm-details .rmd-steam-chip[aria-pressed="true"]:before{content:"✓ ";font-size:11px}
 .rm-details .rmd-steam-plus{min-width:34px;font-size:16px;font-weight:600;padding:2px 10px;line-height:1.25}
 /* 搜索页：库内标记与分类标签 */
-.rm-hub [hidden]{display:none!important}
+.rm-hub [hidden],.rm-depot-panel [hidden]{display:none!important}
 .rm-hub .rm-hub-scopehint{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;color:#516b85}
 .rm-hub .rm-hub-scopelink{min-height:28px;padding:2px 9px;font-size:12px;border-radius:8px}
 .rm-hub .rm-hub-owned{padding:1px 7px;border-radius:999px;background:#e8f2fd;color:#175a97;font-size:11px;line-height:1.5;font-weight:600;white-space:nowrap}
@@ -5543,7 +5591,7 @@ const reinaDarkCss=`
 :root[data-theme='dark'] .rm-details .rmd-steam-chip[aria-pressed="true"]{background:rgba(87,199,255,.12);border-color:rgba(87,199,255,.35);color:#57c7ff;font-weight:650}
 :root[data-theme='dark'] .rm-details .rmd-steam-chip[aria-pressed="true"]:before{content:"✓ ";font-size:11px}
 :root[data-theme='dark'] .rm-details .rmd-steam-plus{min-width:34px;font-size:16px;font-weight:600;padding:2px 10px;line-height:1.25}
-:root[data-theme='dark'] .rm-hub [hidden]{display:none!important}
+:root[data-theme='dark'] .rm-hub [hidden], :root[data-theme='dark'] .rm-depot-panel [hidden]{display:none!important}
 :root[data-theme='dark'] .rm-hub .rm-hub-scopehint{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;color:rgba(236,240,246,.66)}
 :root[data-theme='dark'] .rm-hub .rm-hub-scopelink{min-height:28px;padding:2px 9px;font-size:12px;border-radius:8px}
 :root[data-theme='dark'] .rm-hub .rm-hub-owned{padding:1px 7px;border-radius:999px;background:rgba(87,199,255,.12);color:#8fd2ff;font-size:11px;line-height:1.5;font-weight:600;white-space:nowrap}

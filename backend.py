@@ -727,7 +727,7 @@ def _history_index(uid, accounts, games):
                     continue
             changes.append(match[1])
     if not changes:
-        return None, {}
+        return None, {}, {}
 
     first = None
     opened, intervals = {}, {}
@@ -758,9 +758,10 @@ def _history_index(uid, accounts, games):
                 for pid in list(opened.get(gone[2], {})):
                     finish(gone[2], pid, gone[1])
     if not first:
-        return None, {}
+        return None, {}, {}
     since = max(first, changes[0])[:10].decode('ascii')
     result = {}
+    starts = {}
     for app, times in intervals.items():
         merged = []
         for start, end in sorted(times):
@@ -769,6 +770,7 @@ def _history_index(uid, accounts, games):
             else:
                 merged.append([start, end])
         hours = {}
+        start_days = []
         for start, end in merged:
             try:
                 cur, stop = (datetime.fromisoformat(t.decode('ascii')) for t in (start, end))
@@ -776,6 +778,7 @@ def _history_index(uid, accounts, games):
                 continue
             if stop - cur > timedelta(days=31) or stop.year >= 9999:
                 continue
+            start_days.append(start[:10].decode('ascii'))
             while cur < stop:
                 boundary = cur.replace(minute=0, second=0) + timedelta(hours=1)
                 until = min(boundary, stop)
@@ -784,8 +787,10 @@ def _history_index(uid, accounts, games):
                 slots[key] = slots.get(key, 0) + int((until - cur).total_seconds())
                 cur = until
         if hours:
-            result[app.decode('ascii')] = hours
-    return since, result
+            name = app.decode('ascii')
+            result[name] = hours
+            starts[name] = start_days
+    return since, result, starts
 
 
 def _local_history(root, uid, app, snapshot):
@@ -797,8 +802,8 @@ def _local_history(root, uid, app, snapshot):
             return None
         key = (uid, accounts, games)
         if snapshot.get('historyKey') != key:
-            since, index = _history_index(uid, accounts, games)
-            snapshot.update(historyKey=key, historySince=since, historyDays=index)
+            since, index, starts = _history_index(uid, accounts, games)
+            snapshot.update(historyKey=key, historySince=since, historyDays=index, historyStarts=starts)
         if snapshot['historySince']:
             result = {'from': snapshot['historySince'], 'today': time.strftime('%Y-%m-%d')}
             if app:
@@ -2153,10 +2158,16 @@ def activate(ctx):
                 return {'status':'no_history'}
             names = _appinfo_names(os.path.join(root, 'appcache', 'appinfo.vdf'))
             kinds = _APPINFO_CACHE.get('kinds', {}) if names else {}
+            kinds_ok = ('', 'game', 'demo', 'beta', 'playtest', 'mod')
             games = {key:{'hours':hours, 'name':names.get(int(key), 'AppID '+key)}
                      for key, hours in snapshot['historyDays'].items()
-                     if kinds.get(key, '') in ('', 'game', 'demo', 'beta', 'playtest', 'mod')}
-            return dict(bounds, status='ok', accountSource=source, games=games)
+                     if kinds.get(key, '') in kinds_ok}
+            launches = {}
+            for key, days in snapshot.get('historyStarts', {}).items():
+                if kinds.get(key, '') in kinds_ok:
+                    for day in days:
+                        launches[day] = launches.get(day, 0) + 1
+            return dict(bounds, status='ok', accountSource=source, games=games, launches=launches)
 
     def begin(kind, value):
         nonlocal sequence

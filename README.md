@@ -1,4 +1,4 @@
-# 我的游戏+ 主题 V1.5
+# 我的游戏+ 主题 V1.6
 
 简体中文 | [English](README.en.md)
 
@@ -10,7 +10,14 @@
 
 **仓库根目录（GitHub Source code / 插件中心读取的源码包）就是一体化主题版。** 在 SteamUnlock 插件中心直接安装或更新，得到的就是主题版。普通版不含 Reina 主题替换，需要下载普通版完整包。
 
-[普通版完整包](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.5/GameLibraryPlus-V1.5.zip) · [主题版完整包](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.5/GameLibraryPlus-V1.5-Theme.zip) · [V1.5 增量更新包](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.5/GameLibraryPlus-V1.5-Update.zip) · [发布说明](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.5)
+[普通版完整包](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.6/GameLibraryPlus-V1.6.zip) · [主题版完整包](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.6/GameLibraryPlus-V1.6-Theme.zip) · [V1.6 增量更新包](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.6/GameLibraryPlus-V1.6-Update.zip) · [发布说明](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.6)
+
+## V1.6 更新了什么
+
+- **首页「本周启动 / 本月启动」改为本机真实统计**：不再只统计本次打开插件后的启动请求，改为读取本机 Steam 游戏日志（`logs/gameprocess_log*.txt`，与「统计」页的逐日记录同源）里的实际启动次数，「周 / 月」切换即时生效；本机没有可匹配的日志时显示「—」。
+- **「设置 → 本地密钥数据库」更简洁、自动更新**：删除了面板里的说明文字和占用详情，只保留一行状态（如「已就绪 · 更新于 2026-12-20 22:50」）。插件启动后会在后台自动检查，本地数据库缺失、访问令牌缺失或超过 24 小时未更新时自动下载更新，无需手动点击；只有自动更新失败时才显示「更新本地数据库」按钮供重试，成功后按钮自动隐藏。
+- **额外搜索更简洁**：删除标题下的说明文字、Key 状态文字、下拉框的悬停提示和商店模式的底部说明；删除「完整清单 / 仅基础游戏 / 仅 DLC」下拉框，额外搜索固定生成完整清单（游戏详情「自有 Lua」里仍可选择生成范围）；保留「我的 Steam 库」切换、Lua 来源选择（本地生成 / HubcapDB）、Key 管理按钮与「搜索」按钮。
+- V1.5 的本地密钥库生成 Lua、缺关键密钥自动回退 HubcapDB，以及更早版本的全部功能保持不变。
 
 ## V1.5 更新了什么
 
@@ -35,13 +42,13 @@
 
 ## 安装与更新
 
-**新装（主题版）**：在 SteamUnlock 的「插件中心」安装或更新「我的游戏+ 主题」（读取本仓库 Source code，即一体化主题版）；或下载 `GameLibraryPlus-V1.5-Theme.zip`，在「插件 → 安装插件包」中选择。启用后按提示确认 `read / write / python` 权限，界面会跟随主程序当前主题切换为 Reina 主题并进入「我的游戏+」主页。
+**新装（主题版）**：在 SteamUnlock 的「插件中心」安装或更新「我的游戏+ 主题」（读取本仓库 Source code，即一体化主题版）；或下载 `GameLibraryPlus-V1.6-Theme.zip`，在「插件 → 安装插件包」中选择。启用后按提示确认 `read / write / python` 权限，界面会跟随主程序当前主题切换为 Reina 主题并进入「我的游戏+」主页。
 
-**从旧版更新**：V1.4（普通版 / 主题版 / 插件中心版）可以直接用 `GameLibraryPlus-V1.5-Update.zip`，更新包会按当前安装的版本保持原来的普通版或主题版。V1.3 及更早版本请先安装 `GameLibraryPlus-V1.4-Update.zip` 升级到 V1.4，再运行 V1.5 增量包；或者直接安装 V1.5 完整包。
+**从旧版更新**：V1.5（普通版 / 主题版 / 插件中心版）可以直接用 `GameLibraryPlus-V1.6-Update.zip`，更新包会按当前安装的版本保持原来的普通版或主题版。V1.4 及更早版本请先安装 `GameLibraryPlus-V1.5-Update.zip` 升级到 V1.5，再运行 V1.6 增量包；或者直接安装 V1.6 完整包。
 
 1. 先保存正在编辑的内容，再把 ZIP 完整解压。增量包不是单独的安装包。
 2. 双击 `更新.cmd`。需要 Windows 和 Python 3.9 或以上版本，不需要 Git。
-3. 在「插件」页重新加载「我的游戏+ 主题」，确认显示 **v1.5**。
+3. 在「插件」页重新加载「我的游戏+ 主题」，确认显示 **v1.6**。
 
 想退回更新前的版本，双击同一目录里的 `回退.cmd`。如果你改过源码，更新程序会停下来，不覆盖你的修改。
 
@@ -57,7 +64,8 @@
 
 - 全局 Reina 侧栏与「软件」菜单，原软件功能全部保留，支持浅色 / 暗色主题；
 - 游戏仓库（置顶分类条）、额外搜索（Steam 商店 + HubcapDB / 我的 Steam 库）、修改器、存档备份、导入、收藏夹、游玩统计；
-- 本地密钥数据库生成 Lua 清单：游戏详情「自有 Lua」与额外搜索都可从本地密钥库生成（完整清单 / 仅基础游戏 / 仅 DLC），缺关键密钥自动回退 HubcapDB；设置里可随时更新本地数据库并查看缓存状态；
+- 本地密钥数据库生成 Lua 清单：游戏详情「自有 Lua」可选完整清单 / 仅基础游戏 / 仅 DLC，额外搜索固定生成完整清单，缺关键密钥自动回退 HubcapDB；本地数据库在后台自动检查并更新，仅在更新失败时显示手动更新按钮；
+- 首页统计「本周启动 / 本月启动」读取本机 Steam 游戏日志的真实启动次数；
 - Steam 式多分类、Steam 热门标签、从本机 Steam 客户端导入收藏集、旧标签迁移；
 - 游戏卡片底部显示 Windows、macOS、SteamDeck 平台标签（SteamDeck 指 Linux 版本，不代表通过 Valve 兼容性验证）；
 - 独立「导入」页：拖入清单即导入，插件直接写出 `<AppID>.o`，重启 Steam 生效；
@@ -71,14 +79,14 @@
 分类（`game_collections_v1`）、进度、入库日期等界面状态也写入同一份 JSON（`ui_state`），
 重启后不丢。旧版 `game_marks_v1.tags` 会继续同步保留。
 
-HubcapDB API Key 和 Steam Web API Key 在侧栏「设置」里维护；本地密钥数据库在「设置 → 本地密钥数据库」里更新；
+HubcapDB API Key 和 Steam Web API Key 在侧栏「设置」里维护；本地密钥数据库在后台自动更新，更新失败时可在「设置 → 本地密钥数据库」手动重试；
 软件主题 / 背景 / 云存档 / 语言在「软件 → 软件设置」里维护。Steam Web API Key 可在
 `steamcommunity.com/dev/apikey` 免费申请（域名可填 `localhost`）。
 
 ## 来源与发布
 
 页面功能与视觉来自 [wu138di/SteamUnclock-plugin](https://github.com/wu138di/SteamUnclock-plugin)
-（V1.5，作者 wu138di），主题插件版补充了全局 Reina 侧栏、软件菜单、
+（V1.6，作者 wu138di），主题插件版补充了全局 Reina 侧栏、软件菜单、
 ui_state 持久化、宿主 RC4 模块名兼容、平台标签、Steam 式分类、Steam 库搜索、
 基于 remotecache.vdf root 的存档浏览与备份、本地密钥库 Lua 生成与 HubcapDB 回退，以及暗色主题适配。完整发布包与更新工具见
-[Releases](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.5)。
+[Releases](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.6)。

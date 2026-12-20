@@ -1,4 +1,4 @@
-# My Games+ Theme V1.5
+# My Games+ Theme V1.6
 
 [简体中文](README.md) | English
 
@@ -11,7 +11,14 @@ plugins (for example FLiNG trainers) also appear under "Software → Plugin page
 
 **The repository root (the GitHub Source code zip read by the SteamUnlock plugin center) is the all-in-one theme edition.** Installing or updating from the plugin center gives you the theme edition. The plain edition has no Reina theme replacement and ships in its own full package.
 
-[Full package (plain)](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.5/GameLibraryPlus-V1.5.zip) · [Full package (theme)](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.5/GameLibraryPlus-V1.5-Theme.zip) · [V1.5 update package](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.5/GameLibraryPlus-V1.5-Update.zip) · [Release notes](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.5)
+[Full package (plain)](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.6/GameLibraryPlus-V1.6.zip) · [Full package (theme)](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.6/GameLibraryPlus-V1.6-Theme.zip) · [V1.6 update package](https://github.com/wu138di/SteamUnclock-plugin/releases/download/v1.6/GameLibraryPlus-V1.6-Update.zip) · [Release notes](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.6)
+
+## What's new in V1.6
+
+- **Home "launches this week / this month" now shows real local counts**: instead of counting only launch requests made in the current plugin session, it reads actual launch counts from the local Steam game logs (`logs/gameprocess_log*.txt`, the same source as the daily history on the Statistics page). The week/month toggle updates immediately, and a dash is shown when no matching log exists locally.
+- **Simpler, self-updating local key database panel**: explanatory paragraphs and disk-usage details are removed from "Settings → Local key database", leaving a single status line (for example "已就绪 · 更新于 2026-12-20 22:50"). After the plugin starts, it checks in the background and refreshes automatically when the database is missing, access tokens are missing, or the data is older than 24 hours. The manual "Update local database" button only appears when automatic updating fails and hides again after a successful retry.
+- **Cleaner Extra Search**: removed the description under the heading, the key status text, select tooltips, and the store-mode hint; removed the full / base-game-only / DLC-only dropdown so Extra Search always generates the full manifest (game details still offer all three scopes). The Steam library switch, Lua source selector (local generation / HubcapDB), key management button, and Search button remain.
+- All V1.5 features (local key database Lua generation with automatic HubcapDB fallback) and everything from earlier versions remain unchanged.
 
 ## What's new in V1.5
 
@@ -33,16 +40,17 @@ plugins (for example FLiNG trainers) also appear under "Software → Plugin page
 - **Dark theme support**: the UI follows SteamUnlock's current theme (light / dark / follow system) instead of forcing light mode. In dark mode every page, dialog, input, drop zone, and embedded iframe uses a dark palette consistent with the host's text and background contrast.
 - **Easter egg**: click the "Extra Search" item in the left rail 5 times in a row (or click the "Extra Search" page heading 5 times) and a "提取已入库游戏LUA" button appears beside the heading. Clicking it decrypts the `.o` files already in `stplug-in` back into `.lua` and exports them to `stplug-in-lua` on the Desktop (the unlock is remembered).
 - Both the plain edition and the theme edition include all of the above.
+- (V1.6) Home week/month launch counts come from real local Steam game logs; the local key database updates automatically in the background and only shows a manual update button after a failure.
 
 ## Install and update
 
-**New install (theme edition)**: in SteamUnlock's plugin center, install or update "我的游戏+ 主题" (it reads this repository's Source code, the all-in-one theme edition); or download `GameLibraryPlus-V1.5-Theme.zip` and choose it under Plugins → Install plugin package. Enable it and confirm the `read / write / python` permissions when prompted; the UI switches to the Reina theme following the host's current theme and opens the My Games+ home page.
+**New install (theme edition)**: in SteamUnlock's plugin center, install or update "我的游戏+ 主题" (it reads this repository's Source code, the all-in-one theme edition); or download `GameLibraryPlus-V1.6-Theme.zip` and choose it under Plugins → Install plugin package. Enable it and confirm the `read / write / python` permissions when prompted; the UI switches to the Reina theme following the host's current theme and opens the My Games+ home page.
 
-**Update from older versions**: V1.4 (plain / theme / plugin-center builds) can use `GameLibraryPlus-V1.5-Update.zip` directly, and the updater keeps whichever edition is installed. V1.3 and earlier should install `GameLibraryPlus-V1.4-Update.zip` first to reach V1.4 and then run the V1.5 update, or install a V1.5 full package.
+**Update from older versions**: V1.5 (plain / theme / plugin-center builds) can use `GameLibraryPlus-V1.6-Update.zip` directly, and the updater keeps whichever edition is installed. V1.4 and earlier should install `GameLibraryPlus-V1.5-Update.zip` first to reach V1.5 and then run the V1.6 update, or install a V1.6 full package.
 
 1. Save your work, then extract the whole ZIP. The update package is not a standalone plugin package.
 2. Double-click `更新.cmd` (update script). It needs Windows and Python 3.9+; Git is not required.
-3. In the Plugins page, reload "我的游戏+ 主题" and confirm the version shows **v1.5**.
+3. In the Plugins page, reload "我的游戏+ 主题" and confirm the version shows **v1.6**.
 
 To undo, double-click `回退.cmd` in the same folder. If you changed the source yourself, the updater stops and does not overwrite your changes.
 
@@ -72,13 +80,13 @@ live in `plugins-data\reina-depot\` (`depotkeys.json`, `appaccesstokens.json`, `
 Collections (`game_collections_v1`), progress, and added dates are stored in the same JSON (`ui_state`) and survive restarts.
 Legacy `game_marks_v1.tags` entries are kept in sync for compatibility.
 
-Maintain the HubcapDB API Key and Steam Web API Key under "Settings" in the sidebar; update the local key database under "Settings → Local key database"; software theme, background, cloud saves, and language live under "Software → Software settings". A Steam Web API Key can be requested for free at `steamcommunity.com/dev/apikey` (a domain such as `localhost` works).
+Maintain the HubcapDB API Key and Steam Web API Key under "Settings" in the sidebar; the local key database updates automatically in the background and can be retried under "Settings → Local key database" if an update fails; software theme, background, cloud saves, and language live under "Software → Software settings". A Steam Web API Key can be requested for free at `steamcommunity.com/dev/apikey` (a domain such as `localhost` works).
 
 ## Source and releases
 
 Pages and visuals come from [wu138di/SteamUnclock-plugin](https://github.com/wu138di/SteamUnclock-plugin)
-(V1.5, author wu138di). The theme edition adds the global Reina sidebar, Software
+(V1.6, author wu138di). The theme edition adds the global Reina sidebar, Software
 menu, `ui_state` persistence, host RC4 module compatibility, platform badges, Steam-style
 collections, Steam library search, save browsing / backup based on remotecache.vdf roots,
 local key database Lua generation with HubcapDB fallback, and dark theme support. See
-[Releases](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.5) for full packages and updater.
+[Releases](https://github.com/wu138di/SteamUnclock-plugin/releases/tag/v1.6) for full packages and updater.
